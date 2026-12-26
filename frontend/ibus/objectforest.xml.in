@@ -6,8 +6,8 @@
     <exec>@EXEC_PATH@ --ibus</exec>
     <version>0.1.0</version>
     <author>ObjectForest Developers</author>
-    <license>MIT</license>
-    <homepage>https://github.com/ObjectForest/ObjectForest</homepage>
+    <license>MITNC-1.1</license>
+    <homepage>https://github.com/23780Nomaster/ObjectForest</homepage>
     <textdomain>objectforest</textdomain>
 
     <!-- for engines -->
@@ -20,7 +20,7 @@
             <longname>ObjectForest</longname>
             <description>Offline neural Chinese Pinyin IME (Qwen3-arch)</description>
             <language>zh</language>
-            <license>MIT</license>
+            <license>MITNC-1.1</license>
             <author>ObjectForest Developers</author>
             <layout>us</layout>
             <symbol>森</symbol>

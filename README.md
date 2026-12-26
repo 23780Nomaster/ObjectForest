@@ -81,4 +81,4 @@ engine/build/objectforest-daemon --model artifacts/models/objectforest-q8_0.gguf
 
 ## 许可证
 
-MIT License — 见各模块头部说明。第三方依赖（llama.cpp、rime-ice）遵循其各自许可证。
+MIT + No Capture License (MITNC-1.1 / `LicenseRef-MITNC-1.1`) — 见 [LICENSE](LICENSE)。Source-Available License (Not OSI Open Source). 第三方依赖（llama.cpp、rime-ice、THUOCL 等）遵循其各自许可证。
