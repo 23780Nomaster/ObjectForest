@@ -166,6 +166,7 @@ class IMEState:
     def __init__(self, client):
         self.client = client
         self.mode = "cn"
+        self.allow_surrounding = True
         self._clear()
 
     def reset(self):
@@ -186,6 +187,18 @@ class IMEState:
 
     def focus_out(self):
         self.reset()
+
+    def set_surrounding_text(self, text, cursor_pos):
+        if not self.allow_surrounding or self.preedit or text is None:
+            return
+        left = text[:max(0, min(cursor_pos, len(text)))]
+        left = left[max(left.rfind("\n"), left.rfind("\r")) + 1:]
+        self.left_context = left[-CTX_MAX:]
+
+    def set_content_type(self, purpose_is_sensitive):
+        self.allow_surrounding = not purpose_is_sensitive
+        if purpose_is_sensitive:
+            self.left_context = ""
 
     def page_candidates(self):
         start = self.page * PAGE_SIZE
@@ -373,6 +386,7 @@ class ObjectForestEngine(IBus.Engine):
         super().__init__(engine_name=engine_name, object_path=object_path,
                          connection=connection)
         self._state = IMEState(DaemonClient())
+        self._has_surrounding_cap = False
 
     def _render(self):
         preedit = self._state.preedit
@@ -418,9 +432,48 @@ class ObjectForestEngine(IBus.Engine):
         return self._apply(self._state.process_key(name, shift_held=shift_held,
                                                    release=release))
 
+    def _request_surrounding(self):
+        if not self._state.allow_surrounding:
+            return
+        try:
+            self.require_surrounding_text()
+        except Exception:
+            try:
+                self.emit_signal(None, "org.freedesktop.IBus.Engine",
+                                 "RequireSurroundingText", GLib.Variant("()", ()))
+            except Exception:
+                pass
+
+    def _fetch_surrounding(self):
+        if not (self._state.allow_surrounding and self._has_surrounding_cap):
+            return
+        try:
+            text, cursor_pos, anchor_pos = self.get_surrounding_text()
+        except Exception:
+            return
+        if text is not None:
+            self.do_set_surrounding_text(text, cursor_pos, anchor_pos)
+
+    def do_set_capabilities(self, caps):
+        try:
+            self._has_surrounding_cap = bool(caps & IBus.Capabilite.SURROUNDING_TEXT)
+        except Exception:
+            pass
+
+    def do_set_content_type(self, purpose, hints):
+        sensitive = purpose in (IBus.InputPurpose.PASSWORD, IBus.InputPurpose.PIN)
+        self._state.set_content_type(sensitive)
+
+    def do_set_surrounding_text(self, text, cursor_pos, anchor_pos):
+        if text is None:
+            return
+        self._state.set_surrounding_text(text.get_text(), cursor_pos)
+
     def do_focus_in(self):
         self._state.focus_in()
         self._state.client.ping()  # warm connection / auto-start daemon
+        self._request_surrounding()
+        self._fetch_surrounding()
 
     def do_focus_out(self):
         self._state.focus_out()
@@ -434,6 +487,7 @@ class ObjectForestEngine(IBus.Engine):
 
     def do_enable(self):
         self.do_reset()
+        self._request_surrounding()
 
     def do_disable(self):
         self.do_reset()

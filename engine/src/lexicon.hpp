@@ -29,6 +29,10 @@ class Lexicon {
   // Syllable initials: "nihao" -> "nh", "xian" -> "x". Unsegmentable input is returned as-is.
   static std::string initials_of(std::string_view pinyin);
 
+  // Minimum syllable count if `pinyin` cleanly segments into full Quanpin
+  // syllables (lowercase alpha only), else 0.
+  int count_syllables(const std::string& pinyin) const;
+
  private:
   struct Entry {
     std::string_view pinyin;
@@ -64,7 +68,8 @@ class UserDict {
   sqlite3* db_ = nullptr;
 };
 
-// True when `text` contains 4+ identical consecutive Unicode codepoints.
+// True when `text` contains 4+ identical consecutive Unicode codepoints, or
+// an n-gram of 2..4 codepoints repeated 3+ times consecutively.
 bool has_repetition_loop(const std::string& text);
 
 // True when `text` contains sentence punctuation (，。！？；：、 or ASCII marks).

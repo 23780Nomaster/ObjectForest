@@ -314,6 +314,67 @@ class TestLeftContext(unittest.TestCase):
         self.assertEqual(self.state.mode, "cn")  # mode survives reset
 
 
+class TestSurroundingText(unittest.TestCase):
+    def setUp(self):
+        self.client = MockClient(["你好"])
+        self.state = IMEState(self.client)
+
+    def test_uses_only_text_left_of_cursor(self):
+        self.state.set_surrounding_text("今天天气真好", 5)
+        self.assertEqual(self.state.left_context, "今天天气真")
+
+    def test_cursor_bounds_clamped(self):
+        self.state.set_surrounding_text("今天", 99)
+        self.assertEqual(self.state.left_context, "今天")
+        self.state.set_surrounding_text("今天", -3)
+        self.assertEqual(self.state.left_context, "")
+
+    def test_current_line_only(self):
+        self.state.set_surrounding_text("第一行\n第二行", 7)
+        self.assertEqual(self.state.left_context, "第二行")
+        self.state.set_surrounding_text("a\r\nb", 4)
+        self.assertEqual(self.state.left_context, "b")
+
+    def test_capped_at_ctx_max(self):
+        self.state.set_surrounding_text("字" * 100, 100)
+        self.assertEqual(len(self.state.left_context), CTX_MAX)
+        self.assertEqual(self.state.left_context, "字" * CTX_MAX)
+
+    def test_ignores_update_while_composing(self):
+        compose(self.state, "h")
+        self.state.set_surrounding_text("今天天气真", 5)
+        self.assertEqual(self.state.left_context, "")
+
+    def test_none_text_ignored(self):
+        self.state.set_surrounding_text("今天", 2)
+        self.state.set_surrounding_text(None, 0)
+        self.assertEqual(self.state.left_context, "今天")
+
+    def test_sensitive_content_type_clears_and_blocks(self):
+        self.state.set_surrounding_text("secret", 6)
+        self.assertEqual(self.state.left_context, "secret")
+        self.state.set_content_type(True)
+        self.assertFalse(self.state.allow_surrounding)
+        self.assertEqual(self.state.left_context, "")
+        self.state.set_surrounding_text("password", 8)
+        self.assertEqual(self.state.left_context, "")
+        self.state.set_content_type(False)
+        self.assertTrue(self.state.allow_surrounding)
+        self.state.set_surrounding_text("hello", 5)
+        self.assertEqual(self.state.left_context, "hello")
+
+    def test_surrounding_context_used_in_query(self):
+        self.state.set_surrounding_text("今天天气真", 5)
+        self.state.process_key("h")
+        self.assertEqual(self.client.queries[-1][0], "今天天气真")
+
+    def test_rolling_context_accumulates_after_surrounding(self):
+        self.state.set_surrounding_text("今天天气真", 5)
+        compose(self.state, "n")
+        self.state.process_key("space")
+        self.assertEqual(self.state.left_context, "今天天气真你好")
+
+
 class MockDaemonServer(threading.Thread):
     """Real AF_UNIX server speaking the SPEC.md section 6 JSON line protocol."""
 

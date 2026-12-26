@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
-"""Build data/lexicon.tsv and data/chars.txt from third_party/rime-ice/cn_dicts/*.dict.yaml.
+"""Build data/lexicon.tsv and data/chars.txt from rime-ice, THUOCL and en dicts.
 
 Run: .venv/bin/python data/download_rime_ice.py
 
+Sources:
+- third_party/rime-ice/cn_dicts/*.dict.yaml (core Simplified Chinese)
+- third_party/THUOCL/data/THUOCL_*.txt (domain dicts; freq scaled/capped so
+  they enrich rime-ice without drowning out core everyday words)
+- third_party/rime-ice/en_dicts/{en.dict.yaml,en_ext.dict.yaml,cn_en.txt}
+  (English words and mixed Chinese-English terms keyed by lowercase ASCII)
+
 - lexicon.tsv: pinyin<TAB>word<TAB>freq, lowercase space-free Quanpin (ü -> v),
-  Simplified Chinese words only (no symbols/ASCII), deduplicated on (pinyin, word)
-  keeping the highest freq.
+  deduplicated on (pinyin, word) keeping the highest freq.
 - chars.txt: one Simplified Chinese character per line, sorted by descending
   frequency (sum of entry freqs of words containing the char).
 """
@@ -19,6 +25,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RIME_CN_DIR = ROOT / "third_party" / "rime-ice" / "cn_dicts"
+THUOCL_DIR = ROOT / "third_party" / "THUOCL" / "data"
+EN_DICT_DIR = ROOT / "third_party" / "rime-ice" / "en_dicts"
+EN_DICT_FILES = ("en.dict.yaml", "en_ext.dict.yaml", "cn_en.txt")
 OUT_LEXICON = ROOT / "data" / "lexicon.tsv"
 OUT_CHARS = ROOT / "data" / "chars.txt"
 OPENCC_DIR = ROOT / "data" / "opencc"
@@ -26,9 +35,13 @@ TS_FILE = OPENCC_DIR / "TSCharacters.txt"
 TS_URL = "https://raw.githubusercontent.com/BYVoid/OpenCC/master/data/dictionary/TSCharacters.txt"
 
 DEFAULT_FREQ = 1
+THUOCL_FREQ_SCALE = 100
+THUOCL_FREQ_CAP = 100_000
+EN_FREQ = 1000
 # Han: CJK Unified Ideographs, Ext A, and U+3007 (〇)
 HAN_RE = re.compile(r"[一-鿿㐀-䶿〇]")
 PY_RE = re.compile(r"^[a-z ]+$")
+ASCII_KEY_RE = re.compile(r"^[a-z]+$")
 NUM_RE = re.compile(r"^[0-9]+$")
 
 
@@ -111,8 +124,55 @@ def pinyin_for_words(words: list[str]) -> list[str]:
     """
     from pypinyin import Style, pinyin
 
-    return ["".join(syls[0] for syls in pinyin(w, style=Style.NORMAL, heteronym=False))
+    return ["".join(syls[0] for syls in pinyin(w, style=Style.NORMAL, heteronym=False, v_to_u=False))
             for w in words]
+
+def iter_thuocl(path: Path, t2s: dict[str, tuple[str, ...]]):
+    """Yield (word, freq) from a THUOCL file (word<TAB>freq; some use CR, BOM)."""
+    with open(path, encoding="utf-8-sig") as f:
+        for raw in f:
+            parts = raw.rstrip("\n").split("\t")
+            if len(parts) < 2:
+                continue
+            word = parts[0].strip()
+            try:
+                freq = int(parts[1].strip())
+            except ValueError:
+                continue
+            if is_kept_word(word, t2s):
+                yield word, freq
+
+def iter_en_entries(path: Path):
+    """Yield (key, word, freq) from rime-ice en dicts / cn_en.txt.
+
+    Drops entries whose code is not lowercase ASCII letters [a-z]+; the
+    optional third column (en_ext disambiguation weight) scales EN_FREQ.
+    """
+    in_body = not path.name.endswith(".yaml")
+    with open(path, encoding="utf-8") as f:
+        for raw in f:
+            line = raw.rstrip("\n")
+            s = line.strip()
+            if not in_body:
+                if s == "...":
+                    in_body = True
+                continue
+            if not s or s.startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) < 2:
+                continue
+            word, code = parts[0].strip(), parts[1].strip()
+            key = code.lower()
+            if not word or not ASCII_KEY_RE.match(key):
+                continue
+            freq = EN_FREQ
+            if len(parts) >= 3:
+                try:
+                    freq *= int(parts[2].strip())
+                except ValueError:
+                    pass
+            yield key, word, freq
 
 
 def main() -> None:
@@ -138,6 +198,52 @@ def main() -> None:
             if freq > best.get(key, -1):
                 best[key] = freq
         print(f"{path.name}: {len(rows)} entries")
+    print(f"rime-ice cn: {len(best)} unique pairs")
+
+    thuocl_files = sorted(THUOCL_DIR.glob("THUOCL_*.txt"))
+    if not thuocl_files:
+        print(f"THUOCL not found in {THUOCL_DIR}, skipping")
+    else:
+        words: dict[str, int] = {}
+        for path in thuocl_files:
+            n = 0
+            for word, freq in iter_thuocl(path, t2s):
+                n += 1
+                if word not in words or freq > words[word]:
+                    words[word] = freq
+            print(f"{path.name}: {n} entries")
+        word_list = list(words)
+        added = 0
+        for word, py in zip(word_list, pinyin_for_words(word_list)):
+            py = normalize_pinyin(py)
+            if not ASCII_KEY_RE.match(py):
+                continue
+            key = (py, word)
+            if key not in best:
+                added += 1
+            freq = max(1, min(words[word] // THUOCL_FREQ_SCALE, THUOCL_FREQ_CAP))
+            if freq > best.get(key, -1):
+                best[key] = freq
+        print(f"THUOCL: {len(word_list)} unique words, {added} new pairs added")
+
+    if not EN_DICT_DIR.is_dir():
+        print(f"en_dicts not found in {EN_DICT_DIR}, skipping")
+    else:
+        added = 0
+        for name in EN_DICT_FILES:
+            path = EN_DICT_DIR / name
+            if not path.is_file():
+                continue
+            n = 0
+            for key, word, freq in iter_en_entries(path):
+                n += 1
+                pair = (key, word)
+                if pair not in best:
+                    added += 1
+                if freq > best.get(pair, -1):
+                    best[pair] = freq
+            print(f"{path.name}: {n} entries")
+        print(f"en_dicts: {added} new pairs added")
 
     char_freq: Counter[str] = Counter()
     for (_, word), freq in best.items():

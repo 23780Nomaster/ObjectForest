@@ -55,6 +55,13 @@ bool is_pure_alnum(const std::string& s) {
   return true;
 }
 
+size_t utf8_len(const std::string& s) {
+  size_t count = 0;
+  for (unsigned char c : s)
+    if ((c & 0xC0) != 0x80) ++count;  // count leading bytes only
+  return count;
+}
+
 // Hybrid fusion: user (4.0) > neural/lexicon consensus (3.0) > exact lexicon
 // (2.0) > non-consensus neural (1.5, max 5) > other lexicon (0.0). Positive
 // count/freq scores normalize by their group max; neural avg log-probs use
@@ -93,11 +100,16 @@ std::vector<of::Candidate> fuse(Daemon& d, const of::QueryReq& q) {
   // Cap neural top_k at 8: keeps beam cost flat when the frontend asks for 50.
   auto neural = d.engine.query(q.context, q.pinyin, std::min(q.top_k, 8));
   const bool pinyin_clean = is_pure_alnum(q.pinyin);
+  // Syllable length-sanity guard: skip when pinyin is not clean Quanpin (n_syl == 0).
+  const int n_syl = d.lexicon.count_syllables(q.pinyin);
+  const size_t max_chars =
+      n_syl > 0 ? (size_t)((!exact.empty() && n_syl <= 3) ? n_syl : n_syl + 1) : 0;
   std::vector<of::Candidate> neural_ok;
   neural_ok.reserve(neural.size());
   for (auto& c : neural) {
     if (!c.finished || of::has_repetition_loop(c.text)) continue;
     if (pinyin_clean && of::has_unexpected_punct(c.text)) continue;
+    if (n_syl > 0 && utf8_len(c.text) > max_chars) continue;
     neural_ok.push_back(std::move(c));
   }
   double max_logp = -1e300;

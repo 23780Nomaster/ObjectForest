@@ -121,8 +121,8 @@ void collect_syllable_completions(const SyllableTrie& t, int node, std::string& 
 }  // namespace
 
 bool has_repetition_loop(const std::string& text) {
-  uint32_t prev = 0;
-  int streak = 0;
+  std::vector<uint32_t> cps;
+  cps.reserve(text.size());
   size_t i = 0, n = text.size();
   while (i < n) {
     unsigned char c = (unsigned char)text[i];
@@ -152,12 +152,31 @@ bool has_repetition_loop(const std::string& text) {
       cp = 0x110000u + c;  // invalid byte: keep distinct from valid codepoints
       len = 1;
     }
+    cps.push_back(cp);
     i += len;
+  }
+
+  uint32_t prev = 0;
+  int streak = 0;
+  for (uint32_t cp : cps) {
     if (streak > 0 && cp == prev) {
       if (++streak >= 4) return true;
     } else {
       prev = cp;
       streak = 1;
+    }
+  }
+
+  for (size_t g = 2; g <= 4; ++g) {
+    for (size_t start = 0; start + g <= cps.size(); ++start) {
+      int reps = 1;
+      size_t pos = start + g;
+      while (pos + g <= cps.size() &&
+             std::equal(cps.begin() + (long)start, cps.begin() + (long)(start + g),
+                        cps.begin() + (long)pos)) {
+        if (++reps >= 3) return true;
+        pos += g;
+      }
     }
   }
   return false;
@@ -207,6 +226,27 @@ std::string Lexicon::initials_of(std::string_view pinyin) {
     i = best + 1;
   }
   return inits;
+}
+
+int Lexicon::count_syllables(const std::string& pinyin) const {
+  const size_t n = pinyin.size();
+  if (n == 0) return 0;
+  for (unsigned char c : pinyin)
+    if (c < 'a' || c > 'z') return 0;
+  const SyllableTrie& t = trie();
+  const int inf = (int)n + 1;
+  std::vector<int> dp(n + 1, inf);
+  dp[0] = 0;
+  for (size_t i = 0; i < n; ++i) {
+    if (dp[i] == inf) continue;
+    int node = 0;
+    for (size_t j = i; j < n; ++j) {
+      node = t.nodes[node].child[pinyin[j] - 'a'];
+      if (node < 0) break;
+      if (t.nodes[node].term && dp[i] + 1 < dp[j + 1]) dp[j + 1] = dp[i] + 1;
+    }
+  }
+  return dp[n] == inf ? 0 : dp[n];
 }
 
 bool Lexicon::load(const std::string& path, std::string* err) {

@@ -268,10 +268,29 @@ static void test_repetition_loop() {
   check(has_repetition_loop("aaaa"), "repetition 4 ascii");
   check(has_repetition_loop("\xf0\x9f\x98\x80\xf0\x9f\x98\x80\xf0\x9f\x98\x80\xf0\x9f\x98\x80"),
         "repetition 4 emoji");
+  check(has_repetition_loop("爱你爱你爱你"), "repetition 2-gram x3");
+  check(has_repetition_loop("你爱你爱你爱"), "repetition 2-gram x3 shifted");
+  check(has_repetition_loop("你好你好你好"), "repetition 2-gram x3 alt");
+  check(has_repetition_loop("今天今天今天"), "repetition 2-gram x3 today");
+  check(has_repetition_loop("abcabcabc"), "repetition 3-gram x3");
+  check(has_repetition_loop("abcdabcdabcd"), "repetition 4-gram x3");
   check(!has_repetition_loop("你好啊"), "no repetition");
   check(!has_repetition_loop("哈哈哈"), "3 repeated codepoints not a loop");
   check(!has_repetition_loop("你好好好"), "3 identical after different char not a loop");
+  check(!has_repetition_loop("开心开心"), "2-gram x2 not a loop");
+  check(!has_repetition_loop("慢慢来"), "duplicate char pair not a loop");
   check(!has_repetition_loop(""), "empty has no loop");
+}
+
+static void test_count_syllables() {
+  Lexicon lx;
+  check(lx.count_syllables("ranhou") == 2, "syllables ranhou");
+  check(lx.count_syllables("fangjinqu") == 3, "syllables fangjinqu");
+  check(lx.count_syllables("jintiantianqizhenhao") == 6, "syllables jintiantianqizhenhao");
+  check(lx.count_syllables("jttqzh") == 0, "syllables jianpin -> 0");
+  check(lx.count_syllables("shiu") == 0, "syllables typo -> 0");
+  check(lx.count_syllables("github") == 0, "syllables english -> 0");
+  check(lx.count_syllables("") == 0, "syllables empty -> 0");
 }
 
 static void test_unexpected_punct() {
@@ -371,6 +390,7 @@ int main() {
   test_lexicon();
   test_lexicon_composition();
   test_repetition_loop();
+  test_count_syllables();
   test_unexpected_punct();
   test_userdict();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
