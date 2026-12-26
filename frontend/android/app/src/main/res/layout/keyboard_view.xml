@@ -1,0 +1,245 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@color/kb_bg"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="6dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="6dp"
+        android:paddingBottom="4dp">
+
+        <TextView
+            android:id="@+id/btnLayout"
+            style="@style/Widget.ObjectForest.ToolbarKey"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:text="9键" />
+
+        <HorizontalScrollView
+            android:id="@+id/candScroll"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:fillViewport="false"
+            android:overScrollMode="never"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/candidateBar"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+    </LinearLayout>
+
+    <HorizontalScrollView
+        android:id="@+id/pinyinScroll"
+        android:layout_width="match_parent"
+        android:layout_height="40dp"
+        android:overScrollMode="never"
+        android:paddingStart="6dp"
+        android:paddingEnd="6dp"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/pinyinBar"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="216dp"
+        android:padding="2dp">
+
+        <LinearLayout
+            android:id="@+id/keyboard26"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical">
+
+            <LinearLayout style="@style/Widget.ObjectForest.KeyRow">
+
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:q" android:text="q" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:w" android:text="w" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:e" android:text="e" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:r" android:text="r" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:t" android:text="t" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:y" android:text="y" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:u" android:text="u" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:i" android:text="i" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:o" android:text="o" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:p" android:text="p" />
+            </LinearLayout>
+
+            <LinearLayout
+                style="@style/Widget.ObjectForest.KeyRow"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp">
+
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:a" android:text="a" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:s" android:text="s" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:d" android:text="d" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:f" android:text="f" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:g" android:text="g" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:h" android:text="h" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:j" android:text="j" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:k" android:text="k" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:l" android:text="l" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/Widget.ObjectForest.KeyRow">
+
+                <TextView style="@style/Widget.ObjectForest.KeySpecial" android:tag="mode" android:text="中" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:z" android:text="z" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:x" android:text="x" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:c" android:text="c" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:v" android:text="v" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:b" android:text="b" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:n" android:text="n" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="letter:m" android:text="m" />
+                <TextView style="@style/Widget.ObjectForest.KeySpecial" android:tag="backspace" android:text="⌫" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/Widget.ObjectForest.KeyRow">
+
+                <TextView style="@style/Widget.ObjectForest.KeySpecial" android:tag="symbols" android:text="符" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="punct:," android:text="," />
+                <TextView
+                    style="@style/Widget.ObjectForest.KeyAccent"
+                    android:layout_weight="3"
+                    android:tag="space"
+                    android:text="空格" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="punct:." android:text="." />
+                <TextView style="@style/Widget.ObjectForest.KeyAccent" android:tag="enter" android:text="⏎" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/keyboard9"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout style="@style/Widget.ObjectForest.KeyRow">
+
+                <TextView style="@style/Widget.ObjectForest.KeyT9" android:tag="symbols" android:text="1&#10;符" />
+                <TextView style="@style/Widget.ObjectForest.KeyT9" android:tag="digit:2" android:text="2&#10;abc" />
+                <TextView style="@style/Widget.ObjectForest.KeyT9" android:tag="digit:3" android:text="3&#10;def" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/Widget.ObjectForest.KeyRow">
+
+                <TextView style="@style/Widget.ObjectForest.KeyT9" android:tag="digit:4" android:text="4&#10;ghi" />
+                <TextView style="@style/Widget.ObjectForest.KeyT9" android:tag="digit:5" android:text="5&#10;jkl" />
+                <TextView style="@style/Widget.ObjectForest.KeyT9" android:tag="digit:6" android:text="6&#10;mno" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/Widget.ObjectForest.KeyRow">
+
+                <TextView style="@style/Widget.ObjectForest.KeyT9" android:tag="digit:7" android:text="7&#10;pqrs" />
+                <TextView style="@style/Widget.ObjectForest.KeyT9" android:tag="digit:8" android:text="8&#10;tuv" />
+                <TextView style="@style/Widget.ObjectForest.KeyT9" android:tag="digit:9" android:text="9&#10;wxyz" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/Widget.ObjectForest.KeyRow">
+
+                <TextView style="@style/Widget.ObjectForest.KeySpecial" android:tag="mode" android:text="中" />
+                <TextView
+                    style="@style/Widget.ObjectForest.KeySpecial"
+                    android:tag="space"
+                    android:text="0&#10;空格"
+                    android:textSize="13sp"
+                    android:maxLines="2"
+                    android:lineSpacingExtra="1dp" />
+                <TextView style="@style/Widget.ObjectForest.KeySpecial" android:tag="backspace" android:text="⌫" />
+                <TextView style="@style/Widget.ObjectForest.KeyAccent" android:tag="enter" android:text="⏎" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/keypadSymbol"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout style="@style/Widget.ObjectForest.KeyRow">
+
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="digit:1" android:text="1" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="digit:2" android:text="2" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="digit:3" android:text="3" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="digit:4" android:text="4" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="digit:5" android:text="5" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="digit:6" android:text="6" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="digit:7" android:text="7" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="digit:8" android:text="8" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="digit:9" android:text="9" />
+                <TextView style="@style/Widget.ObjectForest.Key" android:tag="digit:0" android:text="0" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/Widget.ObjectForest.KeyRow">
+
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="lit:-" android:text="-" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="lit:/" android:text="/" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="lit::" android:text=":" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="lit:;" android:text=";" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="lit:(" android:text="(" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="lit:)" android:text=")" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="lit:[" android:text="[" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="lit:]" android:text="]" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="lit:@" android:text="@" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="lit:#" android:text="#" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/Widget.ObjectForest.KeyRow">
+
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="punct:," android:text="，" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="punct:." android:text="。" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="punct:?" android:text="？" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="punct:!" android:text="！" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="punct:、" android:text="、" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="quote:'" android:text="'" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="quote:&quot;" android:text="&quot;" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="lit:…" android:text="…" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="punct:&lt;" android:text="《" />
+                <TextView style="@style/Widget.ObjectForest.KeySymbol" android:tag="punct:>" android:text="》" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/Widget.ObjectForest.KeyRow">
+
+                <TextView style="@style/Widget.ObjectForest.KeySpecial" android:tag="symbols" android:text="abc" />
+                <TextView
+                    style="@style/Widget.ObjectForest.KeySpecial"
+                    android:tag="vu:v"
+                    android:text="v 符号"
+                    android:textSize="13sp" />
+                <TextView
+                    style="@style/Widget.ObjectForest.KeySpecial"
+                    android:tag="vu:u"
+                    android:text="u 表情"
+                    android:textSize="13sp" />
+                <TextView
+                    style="@style/Widget.ObjectForest.KeyAccent"
+                    android:layout_weight="2"
+                    android:tag="space"
+                    android:text="空格" />
+                <TextView style="@style/Widget.ObjectForest.KeySpecial" android:tag="backspace" android:text="⌫" />
+                <TextView style="@style/Widget.ObjectForest.KeyAccent" android:tag="enter" android:text="⏎" />
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

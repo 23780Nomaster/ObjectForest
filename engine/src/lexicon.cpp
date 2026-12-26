@@ -8,6 +8,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <numeric>
 #include <system_error>
 
 namespace of {
@@ -116,6 +117,35 @@ void collect_syllable_completions(const SyllableTrie& t, int node, std::string& 
     collect_syllable_completions(t, child, suffix, out);
     suffix.pop_back();
   }
+}
+
+// Lexicographic compare of to_t9_digits(pinyin) with `digits`, allocation-free.
+int cmp_t9_key(std::string_view pinyin, std::string_view digits) {
+  size_t n = std::min(pinyin.size(), digits.size());
+  for (size_t i = 0; i < n; ++i) {
+    char d = Lexicon::pinyin_char_to_t9(pinyin[i]);
+    if (d != digits[i]) return d < digits[i] ? -1 : 1;
+  }
+  if (pinyin.size() == digits.size()) return 0;
+  return pinyin.size() < digits.size() ? -1 : 1;
+}
+
+bool t9_has_prefix(std::string_view pinyin, std::string_view digits) {
+  if (pinyin.size() <= digits.size()) return false;
+  for (size_t i = 0; i < digits.size(); ++i)
+    if (Lexicon::pinyin_char_to_t9(pinyin[i]) != digits[i]) return false;
+  return true;
+}
+
+template <typename Pred>
+size_t first_true(const std::vector<uint32_t>& idx, Pred pred) {
+  size_t lo = 0, hi = idx.size();
+  while (lo < hi) {
+    size_t mid = lo + (hi - lo) / 2;
+    if (pred(idx[mid])) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
 }
 
 }  // namespace
@@ -266,6 +296,8 @@ bool Lexicon::load(const std::string& path, std::string* err) {
 
   entries_.clear();
   jp_.clear();
+  t9_idx_.clear();
+  by_freq_.clear();
   entries_.reserve((size_t)std::count(data.begin(), data.end(), '\n'));
 
   size_t pos = 0;
@@ -297,6 +329,43 @@ bool Lexicon::load(const std::string& path, std::string* err) {
   for (uint32_t i = 0; i < (uint32_t)entries_.size(); ++i)
     jp_.emplace_back(pack_initials(initials_of(entries_[i].pinyin)), i);
   std::sort(jp_.begin(), jp_.end());
+
+  // T9 index: sort entry idxs by (t9 key, freq desc) using a flat key buffer so
+  // the sort never allocates; the buffer is freed once sorted.
+  std::string t9_keys;
+  t9_keys.reserve(data.size());
+  std::vector<size_t> t9_off(entries_.size() + 1, 0);
+  for (size_t i = 0; i < entries_.size(); ++i) {
+    t9_off[i] = t9_keys.size();
+    for (char c : entries_[i].pinyin) t9_keys += pinyin_char_to_t9(c);
+  }
+  t9_off[entries_.size()] = t9_keys.size();
+  auto t9_view = [&](uint32_t i) {
+    return std::string_view(t9_keys.data() + t9_off[i], t9_off[i + 1] - t9_off[i]);
+  };
+  auto better = [&](uint32_t a, uint32_t b) {
+    if (entries_[a].freq != entries_[b].freq) return entries_[a].freq > entries_[b].freq;
+    if (entries_[a].word != entries_[b].word) return entries_[a].word < entries_[b].word;
+    return a < b;
+  };
+  t9_idx_.resize(entries_.size());
+  std::iota(t9_idx_.begin(), t9_idx_.end(), 0u);
+  std::sort(t9_idx_.begin(), t9_idx_.end(), [&](uint32_t a, uint32_t b) {
+    std::string_view ka = t9_view(a), kb = t9_view(b);
+    if (ka != kb) return ka < kb;
+    return better(a, b);
+  });
+
+  {
+    std::vector<std::pair<uint32_t, uint32_t>> f(entries_.size());  // (freq, idx)
+    for (uint32_t i = 0; i < (uint32_t)entries_.size(); ++i) f[i] = {entries_[i].freq, i};
+    std::sort(f.begin(), f.end(), [](const auto& a, const auto& b) {
+      if (a.first != b.first) return a.first > b.first;
+      return a.second < b.second;
+    });
+    by_freq_.resize(f.size());
+    for (size_t i = 0; i < f.size(); ++i) by_freq_[i] = f[i].second;
+  }
 
   buf_ = std::move(data);  // views stay valid: move does not reallocate
   return true;
@@ -353,6 +422,104 @@ std::vector<Candidate> Lexicon::lookup_jianpin(const std::string& pinyin_or_init
   auto hi = std::lower_bound(jp_.begin(), jp_.end(), key + 1, by_key);
   for (auto it = lo; it != hi; ++it) idxs.push_back(it->second);
   return top_by_freq(std::move(idxs), top_k);
+}
+
+char Lexicon::pinyin_char_to_t9(char c) {
+  if (c >= 'a' && c <= 'c') return '2';
+  if (c >= 'd' && c <= 'f') return '3';
+  if (c >= 'g' && c <= 'i') return '4';
+  if (c >= 'j' && c <= 'l') return '5';
+  if (c >= 'm' && c <= 'o') return '6';
+  if (c >= 'p' && c <= 's') return '7';
+  if (c >= 't' && c <= 'v') return '8';
+  if (c >= 'w' && c <= 'z') return '9';
+  return c;
+}
+
+std::string Lexicon::to_t9_digits(const std::string& pinyin) {
+  std::string out;
+  out.reserve(pinyin.size());
+  for (char c : pinyin) out += pinyin_char_to_t9(c);
+  return out;
+}
+
+void Lexicon::t9_exact_range(const std::string& digits, size_t* lo, size_t* hi) const {
+  *lo = first_true(t9_idx_, [&](uint32_t ei) {
+    return cmp_t9_key(entries_[ei].pinyin, digits) >= 0;
+  });
+  *hi = first_true(t9_idx_, [&](uint32_t ei) {
+    return cmp_t9_key(entries_[ei].pinyin, digits) > 0;
+  });
+}
+
+std::vector<Candidate> Lexicon::lookup_t9(const std::string& digits, int top_k) const {
+  std::vector<Candidate> out;
+  if (top_k <= 0 || digits.empty() || t9_idx_.empty()) return out;
+  auto dup_text = [&out](std::string_view word) {
+    for (const auto& c : out)
+      if (std::string_view(c.text) == word) return true;
+    return false;
+  };
+  size_t lo = 0, hi = 0;
+  t9_exact_range(digits, &lo, &hi);
+  for (size_t i = lo; i < hi && (int)out.size() < top_k; ++i) {
+    const Entry& e = entries_[t9_idx_[i]];
+    if (!dup_text(e.word))
+      out.push_back(Candidate{std::string(e.word), (double)e.freq, "lexicon"});
+  }
+  if ((int)out.size() >= top_k) return out;
+
+  std::string next = digits;
+  next.back() = (char)(next.back() + 1);
+  size_t pref_end = first_true(t9_idx_, [&](uint32_t ei) {
+    return cmp_t9_key(entries_[ei].pinyin, next) >= 0;
+  });
+  const size_t range = pref_end - hi;
+  if (range == 0) return out;
+
+  constexpr size_t kPrefixRangeScanMax = 4096;
+  if (range > kPrefixRangeScanMax && range * 20 >= t9_idx_.size() && !by_freq_.empty()) {
+    // Dense prefix: walking global freq order finds the top remaining hits fast.
+    // shortcut: capped scan; falls back to the key-range scan below if exhausted.
+    size_t scanned = 0;
+    for (uint32_t ei : by_freq_) {
+      if ((int)out.size() >= top_k || scanned++ >= 500000) break;
+      const Entry& e = entries_[ei];
+      if (!t9_has_prefix(e.pinyin, digits) || dup_text(e.word)) continue;
+      out.push_back(Candidate{std::string(e.word), (double)e.freq, "lexicon"});
+    }
+    if ((int)out.size() >= top_k) return out;
+  }
+
+  std::vector<uint32_t> idxs;
+  idxs.reserve(range);
+  for (size_t i = hi; i < pref_end; ++i) idxs.push_back(t9_idx_[i]);
+  auto pre = top_by_freq(std::move(idxs), top_k - (int)out.size());
+  for (auto& c : pre) {
+    if ((int)out.size() >= top_k) break;
+    if (dup_text(c.text)) continue;
+    out.push_back(std::move(c));
+  }
+  return out;
+}
+
+std::vector<std::string> Lexicon::t9_pinyin_candidates(const std::string& digits,
+                                                       int max_n) const {
+  std::vector<std::string> out;
+  if (max_n <= 0 || digits.empty() || t9_idx_.empty()) return out;
+  size_t lo = 0, hi = 0;
+  t9_exact_range(digits, &lo, &hi);
+  for (size_t i = lo; i < hi && (int)out.size() < max_n; ++i) {
+    std::string_view py = entries_[t9_idx_[i]].pinyin;
+    bool dup = false;
+    for (const auto& s : out)
+      if (std::string_view(s) == py) {
+        dup = true;
+        break;
+      }
+    if (!dup) out.emplace_back(py);
+  }
+  return out;
 }
 
 bool Lexicon::compose_sentence(const std::string& pinyin, Candidate* out) const {

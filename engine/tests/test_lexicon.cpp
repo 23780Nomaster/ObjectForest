@@ -226,6 +226,76 @@ static void test_lexicon() {
   std::filesystem::remove(path);
 }
 
+static void test_lexicon_t9() {
+  check(Lexicon::pinyin_char_to_t9('a') == '2' && Lexicon::pinyin_char_to_t9('c') == '2',
+        "t9 map 2");
+  check(Lexicon::pinyin_char_to_t9('d') == '3' && Lexicon::pinyin_char_to_t9('f') == '3',
+        "t9 map 3");
+  check(Lexicon::pinyin_char_to_t9('g') == '4' && Lexicon::pinyin_char_to_t9('i') == '4',
+        "t9 map 4");
+  check(Lexicon::pinyin_char_to_t9('j') == '5' && Lexicon::pinyin_char_to_t9('l') == '5',
+        "t9 map 5");
+  check(Lexicon::pinyin_char_to_t9('m') == '6' && Lexicon::pinyin_char_to_t9('o') == '6',
+        "t9 map 6");
+  check(Lexicon::pinyin_char_to_t9('p') == '7' && Lexicon::pinyin_char_to_t9('s') == '7',
+        "t9 map 7");
+  check(Lexicon::pinyin_char_to_t9('t') == '8' && Lexicon::pinyin_char_to_t9('v') == '8',
+        "t9 map 8");
+  check(Lexicon::pinyin_char_to_t9('w') == '9' && Lexicon::pinyin_char_to_t9('z') == '9',
+        "t9 map 9");
+
+  check_str("to_t9 nihao", Lexicon::to_t9_digits("nihao"), "64426");
+  check_str("to_t9 zhongguo", Lexicon::to_t9_digits("zhongguo"), "94664486");
+  check_str("to_t9 xian", Lexicon::to_t9_digits("xian"), "9426");
+  check_str("to_t9 empty", Lexicon::to_t9_digits(""), "");
+
+  static const char* kTsv =
+      "nihao\t你好\t100\n"
+      "nihao\t泥嚎\t5\n"
+      "mihao\t米好\t7\n"
+      "nihaoa\t你好啊\t50\n"
+      "niuhao\t牛好\t9\n"
+      "zhongguo\t中国\t80\n"
+      "zhengzhou\t郑州\t30\n";
+  std::string path =
+      (std::filesystem::temp_directory_path() / "of_test_lexicon_t9.tsv").string();
+  {
+    std::ofstream f(path, std::ios::binary);
+    f.write(kTsv, (std::streamsize)std::strlen(kTsv));
+  }
+  Lexicon lx;
+  std::string err;
+  check(lx.load(path, &err), "t9 lexicon load: " + err);
+
+  check_cands(lx.lookup_t9("64426", 10), {"你好", "米好", "泥嚎", "你好啊"}, {100, 7, 5, 50},
+              "t9 exact+prefix 64426");
+  check_cands(lx.lookup_t9("64426", 2), {"你好", "米好"}, {100, 7}, "t9 top_k cap");
+  check_cands(lx.lookup_t9("644262", 5), {"你好啊"}, {50}, "t9 exact nihaoa");
+  check_cands(lx.lookup_t9("6442", 5), {"你好", "你好啊", "米好", "泥嚎"}, {100, 50, 7, 5},
+              "t9 prefix-only 6442");
+  check_cands(lx.lookup_t9("94664486", 3), {"中国"}, {80}, "t9 zhongguo");
+  check_cands(lx.lookup_t9("943649468", 3), {"郑州"}, {30}, "t9 zhengzhou");
+  check(lx.lookup_t9("2222", 5).empty(), "t9 miss");
+  check(lx.lookup_t9("", 5).empty(), "t9 empty digits");
+  check(lx.lookup_t9("64426", 0).empty(), "t9 top_k 0");
+
+  std::vector<std::string> py = lx.t9_pinyin_candidates("64426", 8);
+  check(py.size() == 2, "t9 pinyins 64426 count");
+  if (py.size() == 2) {
+    check_str("t9 pinyins 64426[0]", py[0], "nihao");
+    check_str("t9 pinyins 64426[1]", py[1], "mihao");
+  }
+  std::vector<std::string> py1 = lx.t9_pinyin_candidates("64426", 1);
+  check(py1.size() == 1 && py1[0] == "nihao", "t9 pinyins max_n cap");
+  std::vector<std::string> py2 = lx.t9_pinyin_candidates("644262", 8);
+  check(py2.size() == 1 && py2[0] == "nihaoa", "t9 pinyins nihaoa");
+  check(lx.t9_pinyin_candidates("6442", 8).empty(), "t9 pinyins prefix-only miss");
+  check(lx.t9_pinyin_candidates("", 8).empty(), "t9 pinyins empty digits");
+  check(lx.t9_pinyin_candidates("64426", 0).empty(), "t9 pinyins max_n 0");
+
+  std::filesystem::remove(path);
+}
+
 static void test_lexicon_composition() {
   static const char* kTsv =
       "jintian\t今天\t20\n"
@@ -388,6 +458,7 @@ int main() {
   test_protocol_parse();
   test_protocol_serialize();
   test_lexicon();
+  test_lexicon_t9();
   test_lexicon_composition();
   test_repetition_loop();
   test_count_syllables();

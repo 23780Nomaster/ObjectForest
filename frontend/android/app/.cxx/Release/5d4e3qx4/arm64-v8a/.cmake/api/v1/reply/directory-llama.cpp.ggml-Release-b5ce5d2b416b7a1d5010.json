@@ -1,0 +1,107 @@
+{
+	"backtraceGraph" : 
+	{
+		"commands" : 
+		[
+			"install"
+		],
+		"files" : 
+		[
+			"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/CMakeLists.txt"
+		],
+		"nodes" : 
+		[
+			{
+				"file" : 0
+			},
+			{
+				"command" : 0,
+				"file" : 0,
+				"line" : 355,
+				"parent" : 0
+			},
+			{
+				"command" : 0,
+				"file" : 0,
+				"line" : 356,
+				"parent" : 0
+			},
+			{
+				"command" : 0,
+				"file" : 0,
+				"line" : 420,
+				"parent" : 0
+			}
+		]
+	},
+	"installers" : 
+	[
+		{
+			"backtrace" : 1,
+			"component" : "Unspecified",
+			"destination" : "lib",
+			"paths" : 
+			[
+				"llama.cpp/ggml/src/libggml.a"
+			],
+			"targetId" : "ggml::@94de48a0d5830e0c5d2f",
+			"targetIndex" : 0,
+			"type" : "target"
+		},
+		{
+			"backtrace" : 1,
+			"component" : "Unspecified",
+			"destination" : "include",
+			"paths" : 
+			[
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml-cpu.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml-alloc.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml-backend.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml-blas.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml-cann.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml-cpp.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml-cuda.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml-opt.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml-metal.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml-rpc.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml-virtgpu.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml-sycl.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml-vulkan.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml-webgpu.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml-zendnn.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/ggml-openvino.h",
+				"/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/include/gguf.h"
+			],
+			"type" : "file"
+		},
+		{
+			"backtrace" : 2,
+			"component" : "Unspecified",
+			"destination" : "lib",
+			"paths" : 
+			[
+				"llama.cpp/ggml/src/libggml-base.a"
+			],
+			"targetId" : "ggml-base::@94de48a0d5830e0c5d2f",
+			"targetIndex" : 1,
+			"type" : "target"
+		},
+		{
+			"backtrace" : 3,
+			"component" : "Unspecified",
+			"destination" : "lib/cmake/ggml",
+			"paths" : 
+			[
+				"/home/jeffhan/project/ObjectForest/frontend/android/app/.cxx/Release/5d4e3qx4/arm64-v8a/llama.cpp/ggml/ggml-config.cmake",
+				"/home/jeffhan/project/ObjectForest/frontend/android/app/.cxx/Release/5d4e3qx4/arm64-v8a/llama.cpp/ggml/ggml-config-version.cmake"
+			],
+			"type" : "file"
+		}
+	],
+	"paths" : 
+	{
+		"build" : "llama.cpp/ggml",
+		"source" : "/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml"
+	}
+}

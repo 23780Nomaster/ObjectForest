@@ -15,8 +15,10 @@ find_package(SQLite3 REQUIRED)
 find_package(Threads REQUIRED)
 
 # Core library (Task 3a): lexicon index + user dictionary + JSON protocol.
+# jni_bridge.cpp is empty on desktop (guarded by __ANDROID__).
 add_library(objectforest_core STATIC
   src/lexicon.cpp
+  src/jni_bridge.cpp
 )
 target_include_directories(objectforest_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(objectforest_core PUBLIC SQLite::SQLite3 Threads::Threads)

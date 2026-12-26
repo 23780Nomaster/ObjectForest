@@ -325,10 +325,13 @@ inline bool Parser::parse_string(std::string& out) {
 }
 
 inline bool Parser::parse_number(Json& out) {
-  const char* first = s.data() + p;
-  auto res = std::from_chars(first, s.data() + s.size(), out.number);
-  if (res.ec != std::errc() || res.ptr == first) return fail("bad number");
-  p += (size_t)(res.ptr - first);
+  std::string num_str(s.substr(p));
+  char* end = nullptr;
+  errno = 0;
+  double val = std::strtod(num_str.c_str(), &end);
+  if (errno != 0 || end == num_str.c_str()) return fail("bad number");
+  out.number = val;
+  p += (size_t)(end - num_str.c_str());
   out.type = Json::Type::Num;
   return true;
 }

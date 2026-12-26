@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ObjectForest</string>
+    <string name="ime_label">ObjectForest 拼音</string>
+
+    <string name="main_title">ObjectForest 输入法</string>
+    <string name="main_subtitle">离线神经拼音输入 · 26键 / 9键 · 中英切换</string>
+
+    <string name="section_enable">第一步 · 启用输入法</string>
+    <string name="btn_enable">启用输入法</string>
+    <string name="btn_switch">切换输入法</string>
+    <string name="ime_state_unknown">状态：检测中…</string>
+
+    <string name="section_engine">引擎状态</string>
+    <string name="engine_status_initial">尚未初始化</string>
+
+    <string name="section_try">试一试</string>
+    <string name="test_hint">在此输入拼音测试…</string>
+
+    <string name="footer_note">词库与模型全部离线运行；密码 / PIN 输入框不会读取上下文。</string>
+</resources>

@@ -1,0 +1,80 @@
+{
+  "buildFiles": [
+    "/home/jeffhan/project/ObjectForest/frontend/android/app/src/main/cpp/CMakeLists.txt",
+    "/home/jeffhan/project/ObjectForest/third_party/llama.cpp/CMakeLists.txt",
+    "/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/CMakeLists.txt",
+    "/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/src/CMakeLists.txt",
+    "/home/jeffhan/project/ObjectForest/third_party/llama.cpp/ggml/src/ggml-cpu/CMakeLists.txt",
+    "/home/jeffhan/project/ObjectForest/third_party/llama.cpp/src/CMakeLists.txt",
+    "/home/jeffhan/project/ObjectForest/third_party/llama.cpp/vendor/CMakeLists.txt",
+    "/home/jeffhan/project/ObjectForest/third_party/llama.cpp/vendor/hash/CMakeLists.txt",
+    "/home/jeffhan/project/ObjectForest/third_party/llama.cpp/vendor/miniaudio/CMakeLists.txt",
+    "/home/jeffhan/project/ObjectForest/third_party/llama.cpp/vendor/nlohmann/CMakeLists.txt",
+    "/home/jeffhan/project/ObjectForest/third_party/llama.cpp/vendor/sheredom/CMakeLists.txt",
+    "/home/jeffhan/project/ObjectForest/third_party/llama.cpp/vendor/wuffs/CMakeLists.txt"
+  ],
+  "cleanCommandsComponents": [
+    [
+      "/home/jeffhan/Android/Sdk/cmake/3.22.1/bin/ninja",
+      "-C",
+      "/home/jeffhan/project/ObjectForest/frontend/android/app/.cxx/Release/5d4e3qx4/arm64-v8a",
+      "clean"
+    ]
+  ],
+  "buildTargetsCommandComponents": [
+    "/home/jeffhan/Android/Sdk/cmake/3.22.1/bin/ninja",
+    "-C",
+    "/home/jeffhan/project/ObjectForest/frontend/android/app/.cxx/Release/5d4e3qx4/arm64-v8a",
+    "{LIST_OF_TARGETS_TO_BUILD}"
+  ],
+  "libraries": {
+    "objectforest_jni::@6890427a1f51a3e7e1df": {
+      "artifactName": "objectforest_jni",
+      "abi": "arm64-v8a",
+      "output": "/home/jeffhan/project/ObjectForest/frontend/android/app/build/intermediates/cxx/Release/5d4e3qx4/obj/arm64-v8a/libobjectforest_jni.so",
+      "runtimeFiles": []
+    },
+    "ggml-base::@94de48a0d5830e0c5d2f": {
+      "artifactName": "ggml-base",
+      "abi": "arm64-v8a",
+      "output": "/home/jeffhan/project/ObjectForest/frontend/android/app/.cxx/Release/5d4e3qx4/arm64-v8a/llama.cpp/ggml/src/libggml-base.a",
+      "runtimeFiles": []
+    },
+    "of_sqlite::@6890427a1f51a3e7e1df": {
+      "artifactName": "of_sqlite",
+      "abi": "arm64-v8a",
+      "output": "/home/jeffhan/project/ObjectForest/frontend/android/app/.cxx/Release/5d4e3qx4/arm64-v8a/libof_sqlite.a",
+      "runtimeFiles": []
+    },
+    "ggml::@94de48a0d5830e0c5d2f": {
+      "artifactName": "ggml",
+      "abi": "arm64-v8a",
+      "output": "/home/jeffhan/project/ObjectForest/frontend/android/app/.cxx/Release/5d4e3qx4/arm64-v8a/llama.cpp/ggml/src/libggml.a",
+      "runtimeFiles": []
+    },
+    "vendor-wuffs::@a11e6e06c0421d176bc7": {
+      "artifactName": "vendor-wuffs",
+      "abi": "arm64-v8a",
+      "output": "/home/jeffhan/project/ObjectForest/frontend/android/app/.cxx/Release/5d4e3qx4/arm64-v8a/llama.cpp/vendor/wuffs/libvendor-wuffs.a",
+      "runtimeFiles": []
+    },
+    "vendor-hash::@33048eebb93bf90e24ac": {
+      "artifactName": "vendor-hash",
+      "abi": "arm64-v8a",
+      "output": "/home/jeffhan/project/ObjectForest/frontend/android/app/.cxx/Release/5d4e3qx4/arm64-v8a/llama.cpp/vendor/hash/libvendor-hash.a",
+      "runtimeFiles": []
+    },
+    "llama::@fb8c1886b26de7beabc1": {
+      "artifactName": "llama",
+      "abi": "arm64-v8a",
+      "output": "/home/jeffhan/project/ObjectForest/frontend/android/app/.cxx/Release/5d4e3qx4/arm64-v8a/llama.cpp/src/libllama.a",
+      "runtimeFiles": []
+    },
+    "ggml-cpu::@94de48a0d5830e0c5d2f": {
+      "artifactName": "ggml-cpu",
+      "abi": "arm64-v8a",
+      "output": "/home/jeffhan/project/ObjectForest/frontend/android/app/.cxx/Release/5d4e3qx4/arm64-v8a/llama.cpp/ggml/src/libggml-cpu.a",
+      "runtimeFiles": []
+    }
+  }
+}
