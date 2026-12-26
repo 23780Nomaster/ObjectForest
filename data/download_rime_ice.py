@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build data/lexicon.tsv and data/chars.txt from rime-ice, THUOCL and en dicts.
+"""Build data/lexicon.tsv, data/chars.txt and data/emoji_pinyin.tsv.
 
 Run: .venv/bin/python data/download_rime_ice.py
 
@@ -9,11 +9,18 @@ Sources:
   they enrich rime-ice without drowning out core everyday words)
 - third_party/rime-ice/en_dicts/{en.dict.yaml,en_ext.dict.yaml,cn_en.txt}
   (English words and mixed Chinese-English terms keyed by lowercase ASCII)
+- third_party/Rime-erciyuan/luna_pinyin.{anime,xkmk}.dict.yaml and
+  third_party/rime-dict-ext/luna_pinyin.{anime,movie,music,game,moba,net,chat}.dict.yaml
+  (ACG/entertainment dicts; capped freq, 500 default when absent, so they
+  enrich without drowning core everyday words)
+- third_party/rime-ice/opencc/emoji.txt (keyword -> emoji)
 
 - lexicon.tsv: pinyin<TAB>word<TAB>freq, lowercase space-free Quanpin (ü -> v),
   deduplicated on (pinyin, word) keeping the highest freq.
 - chars.txt: one Simplified Chinese character per line, sorted by descending
   frequency (sum of entry freqs of words containing the char).
+- emoji_pinyin.tsv: pinyin<TAB>initials<TAB>keyword<TAB>emoji, one row per
+  (keyword, emoji) pair, deduplicated preserving order.
 """
 from __future__ import annotations
 
@@ -28,8 +35,24 @@ RIME_CN_DIR = ROOT / "third_party" / "rime-ice" / "cn_dicts"
 THUOCL_DIR = ROOT / "third_party" / "THUOCL" / "data"
 EN_DICT_DIR = ROOT / "third_party" / "rime-ice" / "en_dicts"
 EN_DICT_FILES = ("en.dict.yaml", "en_ext.dict.yaml", "cn_en.txt")
+ERCIYUAN_DIR = ROOT / "third_party" / "Rime-erciyuan"
+EXT_DICT_DIR = ROOT / "third_party" / "rime-dict-ext"
+EXT_DICT_GROUPS = (
+    (ERCIYUAN_DIR, ("luna_pinyin.anime.dict.yaml", "luna_pinyin.xkmk.dict.yaml")),
+    (EXT_DICT_DIR, (
+        "luna_pinyin.anime.dict.yaml",
+        "luna_pinyin.movie.dict.yaml",
+        "luna_pinyin.music.dict.yaml",
+        "luna_pinyin.game.dict.yaml",
+        "luna_pinyin.moba.dict.yaml",
+        "luna_pinyin.net.dict.yaml",
+        "luna_pinyin.chat.dict.yaml",
+    )),
+)
+EMOJI_SRC = ROOT / "third_party" / "rime-ice" / "opencc" / "emoji.txt"
 OUT_LEXICON = ROOT / "data" / "lexicon.tsv"
 OUT_CHARS = ROOT / "data" / "chars.txt"
+OUT_EMOJI = ROOT / "data" / "emoji_pinyin.tsv"
 OPENCC_DIR = ROOT / "data" / "opencc"
 TS_FILE = OPENCC_DIR / "TSCharacters.txt"
 TS_URL = "https://raw.githubusercontent.com/BYVoid/OpenCC/master/data/dictionary/TSCharacters.txt"
@@ -38,6 +61,8 @@ DEFAULT_FREQ = 1
 THUOCL_FREQ_SCALE = 100
 THUOCL_FREQ_CAP = 100_000
 EN_FREQ = 1000
+EXT_DEFAULT_FREQ = 500
+EXT_FREQ_CAP = 50_000
 # Han: CJK Unified Ideographs, Ext A, and U+3007 (〇)
 HAN_RE = re.compile(r"[一-鿿㐀-䶿〇]")
 PY_RE = re.compile(r"^[a-z ]+$")
@@ -72,11 +97,13 @@ def is_kept_word(word: str, t2s: dict[str, tuple[str, ...]]) -> bool:
     return True
 
 
-def iter_entries(path: Path, t2s: dict[str, tuple[str, ...]]):
+def iter_entries(path: Path, t2s: dict[str, tuple[str, ...]],
+                 default_freq: int = DEFAULT_FREQ):
     """Yield (word, pinyin_or_None, freq) from a rime dict body.
 
-    Supports word<TAB>pinyin<TAB>freq, word<TAB>pinyin, and word<TAB>freq
-    (tencent.dict.yaml, pinyin generated later via pypinyin).
+    Supports word<TAB>pinyin<TAB>freq, word<TAB>pinyin, word<TAB>freq
+    (tencent.dict.yaml, pinyin generated later via pypinyin) and word alone
+    (rime-dict-ext, freq = default_freq).
     """
     in_body = False
     with open(path, encoding="utf-8") as f:
@@ -104,9 +131,11 @@ def iter_entries(path: Path, t2s: dict[str, tuple[str, ...]]):
                 if NUM_RE.match(second):
                     py, freq = None, int(second)
                 elif PY_RE.match(second):
-                    py, freq = second, DEFAULT_FREQ
+                    py, freq = second, default_freq
                 else:
                     continue
+            elif len(parts) == 1:
+                py, freq = None, default_freq
             else:
                 continue
             yield word, py, freq
@@ -126,6 +155,22 @@ def pinyin_for_words(words: list[str]) -> list[str]:
 
     return ["".join(syls[0] for syls in pinyin(w, style=Style.NORMAL, heteronym=False, v_to_u=False))
             for w in words]
+
+
+def initials_for_words(words: list[str]) -> list[str]:
+    from pypinyin import Style, pinyin
+
+    return ["".join(syls[0] for syls in pinyin(w, style=Style.FIRST_LETTER, heteronym=False, v_to_u=False))
+            for w in words]
+
+
+def fill_pinyin(rows):
+    no_py = [i for i, (_, py, _) in enumerate(rows) if py is None]
+    if no_py:
+        for i, py in zip(no_py, pinyin_for_words([rows[i][0] for i in no_py])):
+            rows[i] = (rows[i][0], py, rows[i][2])
+    return rows
+
 
 def iter_thuocl(path: Path, t2s: dict[str, tuple[str, ...]]):
     """Yield (word, freq) from a THUOCL file (word<TAB>freq; some use CR, BOM)."""
@@ -184,12 +229,8 @@ def main() -> None:
     best: dict[tuple[str, str], int] = {}
     total = 0
     for path in dict_files:
-        rows = list(iter_entries(path, t2s))
+        rows = fill_pinyin(list(iter_entries(path, t2s)))
         total += len(rows)
-        no_py = [i for i, (_, py, _) in enumerate(rows) if py is None]
-        if no_py:
-            for i, py in zip(no_py, pinyin_for_words([rows[i][0] for i in no_py])):
-                rows[i] = (rows[i][0], py, rows[i][2])
         for word, py, freq in rows:
             py = normalize_pinyin(py)
             if not py:
@@ -245,6 +286,28 @@ def main() -> None:
             print(f"{path.name}: {n} entries")
         print(f"en_dicts: {added} new pairs added")
 
+    for d, names in EXT_DICT_GROUPS:
+        if not d.is_dir():
+            print(f"{d.name} not found in {d}, skipping")
+            continue
+        for name in names:
+            path = d / name
+            if not path.is_file():
+                continue
+            rows = fill_pinyin(list(iter_entries(path, t2s, default_freq=EXT_DEFAULT_FREQ)))
+            added = 0
+            for word, py, freq in rows:
+                py = normalize_pinyin(py)
+                if not ASCII_KEY_RE.match(py):
+                    continue
+                key = (py, word)
+                if key not in best:
+                    added += 1
+                freq = max(1, min(freq, EXT_FREQ_CAP))
+                if freq > best.get(key, -1):
+                    best[key] = freq
+            print(f"{d.name}/{name}: {len(rows)} entries, {added} new pairs added")
+
     char_freq: Counter[str] = Counter()
     for (_, word), freq in best.items():
         for ch in set(word):
@@ -262,6 +325,39 @@ def main() -> None:
     print(f"parsed {total} entries from {len(dict_files)} files")
     print(f"lexicon: {len(best)} unique (pinyin, word) pairs -> {OUT_LEXICON}")
     print(f"chars:   {len(chars)} simplified chars -> {OUT_CHARS}")
+    write_emoji_pinyin()
+
+
+def write_emoji_pinyin() -> int:
+    if not EMOJI_SRC.is_file():
+        print(f"emoji dict not found in {EMOJI_SRC}, skipping")
+        return 0
+    pairs: list[tuple[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for raw in EMOJI_SRC.read_text(encoding="utf-8").splitlines():
+        parts = raw.split("\t")
+        if len(parts) < 2:
+            continue
+        keyword = parts[0].strip()
+        emojis = parts[1].split()[1:]
+        if not keyword or not emojis:
+            continue
+        for emoji in emojis:
+            pair = (keyword, emoji)
+            if pair not in seen:
+                seen.add(pair)
+                pairs.append(pair)
+    keywords = list(dict.fromkeys(kw for kw, _ in pairs))
+    full = [normalize_pinyin(p) for p in pinyin_for_words(keywords)]
+    initials = [normalize_pinyin(p) for p in initials_for_words(keywords)]
+    lookup = {kw: (f, i) for kw, f, i in zip(keywords, full, initials)}
+    OUT_EMOJI.parent.mkdir(parents=True, exist_ok=True)
+    with open(OUT_EMOJI, "w", encoding="utf-8") as f:
+        for kw, emoji in pairs:
+            p, ini = lookup[kw]
+            f.write(f"{p}\t{ini}\t{kw}\t{emoji}\n")
+    print(f"emoji_pinyin: {len(pairs)} rows -> {OUT_EMOJI}")
+    return len(pairs)
 
 
 if __name__ == "__main__":

@@ -18,6 +18,8 @@ import gi
 gi.require_version("IBus", "1.0")
 from gi.repository import GLib, IBus
 
+from vu_mode import VUMode
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 ENGINE_NAME = "objectforest"
 ENGINE_PATH = "/org/freedesktop/IBus/Engine/ObjectForest"
@@ -163,8 +165,9 @@ class IMEState:
       ("pass",)         forward the key to the application
     """
 
-    def __init__(self, client):
+    def __init__(self, client, vu_mode=None):
         self.client = client
+        self.vu_mode = vu_mode or VUMode()
         self.mode = "cn"
         self.allow_surrounding = True
         self._clear()
@@ -204,9 +207,13 @@ class IMEState:
         start = self.page * PAGE_SIZE
         return self.candidates[start:start + PAGE_SIZE]
 
+    def _vu_active(self):
+        return self.mode == "cn" and self.preedit[:1] in ("v", "u")
+
     def commit_candidate(self, global_index):
         if self.preedit and 0 <= global_index < len(self.candidates):
-            return self._commit_text(self.candidates[global_index], learn=True)
+            return self._commit_text(self.candidates[global_index],
+                                     learn=not self._vu_active())
         return ("consume",)
 
     def process_key(self, name, shift_held=False, release=False):
@@ -243,9 +250,15 @@ class IMEState:
         if name is not None and name in "0123456789":
             if not self.preedit:
                 return ("pass",)
+            if (self._vu_active() and self.preedit.startswith("v")
+                    and (self.preedit == "v" or self.preedit[1:].isdigit())):
+                self.preedit += name
+                self._query()
+                return ("update",)
             idx = self.page * PAGE_SIZE + int(name) - 1
             if name in "12345" and idx < len(self.candidates):
-                return self._commit_text(self.candidates[idx], learn=True)
+                return self._commit_text(self.candidates[idx],
+                                         learn=not self._vu_active())
             return ("consume",)
         if name == "return":
             if self.preedit:
@@ -254,7 +267,8 @@ class IMEState:
             return ("pass",)
         if name == "escape":
             if self.preedit:
-                self.client.reset()
+                if not self._vu_active():
+                    self.client.reset()
                 self._clear_composition()
                 return ("update",)
             return ("pass",)
@@ -316,7 +330,10 @@ class IMEState:
         return ("pass",)
 
     def _query(self):
-        cands = self.client.query(self.left_context, self.preedit, TOP_K) or []
+        if self._vu_active():
+            cands = self.vu_mode.query(self.preedit) or []
+        else:
+            cands = self.client.query(self.left_context, self.preedit, TOP_K) or []
         self.candidates = cands
         self.page = 0
         self.highlighted = 0
@@ -324,7 +341,8 @@ class IMEState:
     def _commit_highlighted(self):
         idx = self.page * PAGE_SIZE + self.highlighted
         if idx < len(self.candidates):
-            return self._commit_text(self.candidates[idx], learn=True)
+            return self._commit_text(self.candidates[idx],
+                                     learn=not self._vu_active())
         return self._commit_text(self.preedit, learn=False)  # daemon down: raw fallback
 
     def _commit_text(self, text, *, learn):
