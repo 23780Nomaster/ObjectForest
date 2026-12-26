@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -46,11 +47,20 @@ bool write_all(int fd, const std::string& s) {
   return true;
 }
 
-// Hybrid fusion: user > neural > lexicon. Raw scores live on different scales
-// (count-decay vs avg log-prob vs freq), so each source is normalized to [0,1]
-// and shifted by a source priority so user beats neural beats lexicon.
+bool is_pure_alnum(const std::string& s) {
+  if (s.empty()) return false;
+  for (unsigned char c : s)
+    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')))
+      return false;
+  return true;
+}
+
+// Hybrid fusion: user (4.0) > neural/lexicon consensus (3.0) > exact lexicon
+// (2.0) > non-consensus neural (1.5, max 5) > other lexicon (0.0). Positive
+// count/freq scores normalize by their group max; neural avg log-probs use
+// exp(score - max_logp) so ranking is preserved in (0,1].
 std::vector<of::Candidate> fuse(Daemon& d, const of::QueryReq& q) {
-  auto norm = [](std::vector<of::Candidate> v, double prio) {
+  auto norm_positive = [](std::vector<of::Candidate> v, double prio) {
     double m = 0.0;
     for (const auto& c : v) m = std::max(m, c.score);
     for (auto& c : v) c.score = (m > 0.0 ? c.score / m : 0.0) + prio;
@@ -60,24 +70,66 @@ std::vector<of::Candidate> fuse(Daemon& d, const of::QueryReq& q) {
   auto add = [&merged](std::vector<of::Candidate>&& v) {
     for (auto& c : v) {
       bool seen = false;
-      for (const auto& m : merged)
+      for (auto& m : merged)
         if (m.text == c.text) {
+          if (c.score > m.score) m = std::move(c);
           seen = true;
           break;
         }
       if (!seen) merged.push_back(std::move(c));
     }
   };
-  add(norm(d.user_dict.query(q.pinyin, q.top_k), 2.0));
-  auto neural = d.engine.query(q.context, q.pinyin, q.top_k);
+
+  add(norm_positive(d.user_dict.query(q.pinyin, q.top_k), 4.0));
+
+  auto lexicon = d.lexicon.lookup(q.pinyin, q.top_k);
+  auto exact = d.lexicon.lookup_exact(q.pinyin, q.top_k);
+  auto has_text = [](const std::vector<of::Candidate>& v, const std::string& text) {
+    for (const auto& c : v)
+      if (c.text == text) return true;
+    return false;
+  };
+
+  // Cap neural top_k at 8: keeps beam cost flat when the frontend asks for 50.
+  auto neural = d.engine.query(q.context, q.pinyin, std::min(q.top_k, 8));
+  const bool pinyin_clean = is_pure_alnum(q.pinyin);
   std::vector<of::Candidate> neural_ok;
   neural_ok.reserve(neural.size());
   for (auto& c : neural) {
     if (!c.finished || of::has_repetition_loop(c.text)) continue;
+    if (pinyin_clean && of::has_unexpected_punct(c.text)) continue;
     neural_ok.push_back(std::move(c));
   }
-  add(norm(std::move(neural_ok), 1.0));
-  add(norm(d.lexicon.lookup(q.pinyin, q.top_k), 0.0));
+  double max_logp = -1e300;
+  for (const auto& c : neural_ok) max_logp = std::max(max_logp, c.score);
+
+  std::vector<of::Candidate> neural_consensus, neural_other;
+  for (auto& c : neural_ok) {
+    const double rel = std::exp(c.score - max_logp);
+    if (has_text(lexicon, c.text)) {
+      c.score = 3.0 + rel;
+      c.source = "neural";
+      neural_consensus.push_back(std::move(c));
+    } else if (neural_other.size() < 5) {
+      c.score = 1.5 + rel;
+      c.source = "neural";
+      neural_other.push_back(std::move(c));
+    }
+  }
+
+  std::vector<of::Candidate> lex_exact, lex_other;
+  for (auto& c : lexicon) {
+    if (has_text(exact, c.text))
+      lex_exact.push_back(std::move(c));
+    else
+      lex_other.push_back(std::move(c));
+  }
+
+  add(std::move(neural_consensus));
+  add(norm_positive(std::move(lex_exact), 2.0));
+  add(std::move(neural_other));
+  add(norm_positive(std::move(lex_other), 0.0));
+
   std::sort(merged.begin(), merged.end(),
             [](const of::Candidate& a, const of::Candidate& b) { return a.score > b.score; });
   if ((int)merged.size() > q.top_k) merged.resize((size_t)q.top_k);

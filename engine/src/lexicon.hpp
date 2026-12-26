@@ -67,6 +67,9 @@ class UserDict {
 // True when `text` contains 4+ identical consecutive Unicode codepoints.
 bool has_repetition_loop(const std::string& text);
 
+// True when `text` contains sentence punctuation (，。！？；：、 or ASCII marks).
+bool has_unexpected_punct(const std::string& text);
+
 // ~/.local/share/objectforest/user_dict.db (honours XDG_DATA_HOME).
 std::string default_user_dict_path();
 

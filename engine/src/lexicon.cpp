@@ -163,6 +163,15 @@ bool has_repetition_loop(const std::string& text) {
   return false;
 }
 
+bool has_unexpected_punct(const std::string& text) {
+  static const char* const kPunct[] = {
+      "，", "。", "！", "？", "；", "：", "、", ",", "!", "?", ";", ":", "\"",
+      "“", "”", "‘", "’"};
+  for (const char* p : kPunct)
+    if (text.find(p) != std::string::npos) return true;
+  return false;
+}
+
 std::string Lexicon::initials_of(std::string_view pinyin) {
   const SyllableTrie& t = trie();
   const size_t n = pinyin.size();

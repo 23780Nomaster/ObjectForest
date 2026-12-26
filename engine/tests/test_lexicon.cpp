@@ -274,6 +274,17 @@ static void test_repetition_loop() {
   check(!has_repetition_loop(""), "empty has no loop");
 }
 
+static void test_unexpected_punct() {
+  check(has_unexpected_punct("解图，即图"), "punct fullwidth comma");
+  check(has_unexpected_punct("和纳明星，阿根廷"), "punct mid sentence");
+  check(has_unexpected_punct("玩：游"), "punct fullwidth colon");
+  check(has_unexpected_punct("hello, world"), "punct ascii comma");
+  check(has_unexpected_punct("“你好”"), "punct curly quotes");
+  check(!has_unexpected_punct("截图"), "no punct cjk");
+  check(!has_unexpected_punct("hello world"), "no punct ascii");
+  check(!has_unexpected_punct(""), "empty no punct");
+}
+
 // ---------------------------------------------------------------------------
 // UserDict
 // ---------------------------------------------------------------------------
@@ -360,6 +371,7 @@ int main() {
   test_lexicon();
   test_lexicon_composition();
   test_repetition_loop();
+  test_unexpected_punct();
   test_userdict();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;

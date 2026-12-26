@@ -23,7 +23,7 @@ ENGINE_NAME = "objectforest"
 ENGINE_PATH = "/org/freedesktop/IBus/Engine/ObjectForest"
 
 PAGE_SIZE = 5
-TOP_K = 15
+TOP_K = 50
 CTX_MAX = 64
 
 PUNCT_CN = {
