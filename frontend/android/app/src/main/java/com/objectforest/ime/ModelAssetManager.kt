@@ -115,8 +115,12 @@ object ModelAssetManager {
 
                 update(EngineStatus(false, 40, "正在解压词库（首次启动约需数秒）…"))
                 atomicWrite(lexicon) { out ->
-                    val raw = BufferedInputStream(assets.open(LEXICON_ASSET), BUFFER_SIZE)
-                    GZIPInputStream(raw, BUFFER_SIZE).use { gz -> gz.copyTo(out, BUFFER_SIZE) }
+                    try {
+                        assets.open(LEXICON_FILE).use { it.copyTo(out, BUFFER_SIZE) }
+                    } catch (_: java.io.FileNotFoundException) {
+                        val raw = BufferedInputStream(assets.open(LEXICON_ASSET), BUFFER_SIZE)
+                        GZIPInputStream(raw, BUFFER_SIZE).use { gz -> gz.copyTo(out, BUFFER_SIZE) }
+                    }
                 }
 
                 update(EngineStatus(false, 82, "正在准备表情词表…"))
