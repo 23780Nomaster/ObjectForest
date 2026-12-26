@@ -1,0 +1,366 @@
+// Unit tests for Task 3a: JSON protocol, Lexicon index, UserDict persistence.
+#include <sqlite3.h>
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <unistd.h>
+#include <vector>
+
+#include "lexicon.hpp"
+#include "protocol.hpp"
+
+using namespace of;
+
+static int g_checks = 0;
+static int g_failures = 0;
+
+static void check(bool cond, const std::string& what) {
+  ++g_checks;
+  if (!cond) {
+    ++g_failures;
+    std::printf("FAIL: %s\n", what.c_str());
+  }
+}
+
+static void check_str(const std::string& what, const std::string& got, const std::string& want) {
+  ++g_checks;
+  if (got != want) {
+    ++g_failures;
+    std::printf("FAIL %s: got [%s] want [%s]\n", what.c_str(), got.c_str(), want.c_str());
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Protocol: request parsing
+// ---------------------------------------------------------------------------
+static void test_protocol_parse() {
+  {
+    Request r = parse_request(R"({"op":"ping"})");
+    check(r.op == Op::Ping && r.error.empty(), "ping op");
+  }
+  {
+    Request r = parse_request(R"({"op":"reset"})");
+    check(r.op == Op::Reset, "reset op");
+  }
+  {
+    // Chinese UTF-8, escaped quotes, escaped newline
+    Request r = parse_request(
+        "{\"op\":\"query\",\"req_id\":42,\"context\":\"他说\\\"你好\\\"\\n第二行\","
+        "\"pinyin\":\"nihao\",\"top_k\":3}");
+    check(r.op == Op::Query && r.error.empty(), "query op");
+    check(r.query.req_id == 42, "query req_id");
+    check_str("query context", r.query.context, "他说\"你好\"\n第二行");
+    check_str("query pinyin", r.query.pinyin, "nihao");
+    check(r.query.top_k == 3, "query top_k");
+  }
+  {
+    Request r = parse_request(R"({"op":"query","pinyin":"x"})");
+    check(r.op == Op::Query, "query defaults");
+    check(r.query.req_id == 0 && r.query.top_k == 5, "query default req_id/top_k");
+  }
+  {
+    Request r = parse_request(R"({"op":"commit","pinyin":"nihao","text":"你好"})");
+    check(r.op == Op::Commit, "commit op");
+    check_str("commit pinyin", r.commit.pinyin, "nihao");
+    check_str("commit text", r.commit.text, "你好");
+  }
+  {
+    Request r = parse_request(R"({"op":"frobnicate"})");
+    check(r.op == Op::Invalid && !r.error.empty(), "unknown op -> invalid");
+  }
+  {
+    Request r = parse_request(R"({"op":)");
+    check(r.op == Op::Invalid && !r.error.empty(), "malformed json -> invalid");
+  }
+  {
+    Request r = parse_request(R"([1,2,3])");
+    check(r.op == Op::Invalid, "non-object request -> invalid");
+  }
+  {
+    Request r = parse_request(R"({"op":"ping"} trailing)");
+    check(r.op == Op::Invalid, "trailing data -> invalid");
+  }
+  {
+    Request r = parse_request(R"({"op":"commit","pinyin":"aA","text":"x\/y"})");
+    check_str("unicode escape", r.commit.pinyin, "aA");
+    check_str("solidus escape", r.commit.text, "x/y");
+  }
+  {
+    Request r = parse_request("{\"op\":\"ping\"}\r\n");
+    check(r.op == Op::Ping, "CRLF tolerated");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Protocol: response serialization
+// ---------------------------------------------------------------------------
+static void test_protocol_serialize() {
+  {
+    std::string s = resp_ping_ok(true, 1234);
+    Json j;
+    std::string err;
+    check(json_parse(s, &j, &err), "ping ok parseable: " + err);
+    const Json* ok = j.find("ok");
+    const Json* ml = j.find("model_loaded");
+    const Json* n = j.find("lexicon_entries");
+    check(ok && ok->type == Json::Type::Bool && ok->boolean, "ping ok true");
+    check(ml && ml->type == Json::Type::Bool && ml->boolean, "ping model_loaded true");
+    check(n && n->type == Json::Type::Num && n->number == 1234, "ping lexicon_entries");
+  }
+  {
+    std::vector<Candidate> cands = {{"你好", 100.5, "lexicon"}, {"a\"b\nc", 2.25, "user"}};
+    std::string s = resp_query_ok(7, cands, 1.5);
+    Json j;
+    std::string err;
+    check(json_parse(s, &j, &err), "query response parseable: " + err);
+    check(j.find("req_id") && j.find("req_id")->number == 7, "resp req_id");
+    const Json* c = j.find("candidates");
+    check(c && c->type == Json::Type::Arr && c->arr.size() == 2, "resp candidates");
+    if (c && c->arr.size() == 2) {
+      check_str("cand0 text", c->arr[0].find("text")->as_str(), "你好");
+      check(c->arr[0].find("score")->number == 100.5, "cand0 score");
+      check_str("cand0 source", c->arr[0].find("source")->as_str(), "lexicon");
+      check_str("cand1 text", c->arr[1].find("text")->as_str(), "a\"b\nc");
+      check(c->arr[1].find("score")->number == 2.25, "cand1 score");
+      check_str("cand1 source", c->arr[1].find("source")->as_str(), "user");
+    }
+    check(j.find("latency_ms") && j.find("latency_ms")->number == 1.5, "resp latency_ms");
+  }
+  {
+    Json j;
+    std::string err;
+    check(json_parse(resp_error("boom"), &j, &err), "error parseable");
+    check(j.find("ok") && j.find("ok")->type == Json::Type::Bool && !j.find("ok")->boolean,
+          "error ok false");
+    check_str("error msg", j.find("error")->as_str(), "boom");
+  }
+  {
+    Json j;
+    std::string err;
+    check(json_parse(resp_ok(), &j, &err), "ok parseable");
+    check(j.find("ok") && j.find("ok")->boolean, "ok true");
+  }
+  {
+    // control chars escape to \uXXXX and round-trip
+    Json v;
+    v.type = Json::Type::Str;
+    v.str = std::string("a\x01z", 3);
+    std::string s = json_dump(v);
+    check_str("control escape", s, "\"a\\u0001z\"");
+    Json j;
+    std::string err;
+    check(json_parse(s, &j, &err), "control roundtrip parse");
+    check_str("control roundtrip", j.as_str(), v.str);
+  }
+  {
+    // surrogate pair U+1F600
+    Json j;
+    std::string err;
+    check(json_parse("\"\\ud83d\\ude00\"", &j, &err), "surrogate pair parse");
+    check_str("surrogate pair utf8", j.as_str(), "\xf0\x9f\x98\x80");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Lexicon
+// ---------------------------------------------------------------------------
+static std::string write_temp_tsv() {
+  static const char* kTsv =
+      "nihao\t你好\t100\n"
+      "nihao\t泥嚎\t5\n"
+      "nihaoa\t你好啊\t50\n"
+      "jintiantianqi\t今天天气\t9\n"
+      "jintian\t今天\t20\n"
+      "shanghai\t上海\t30\n"
+      "xian\t西安\t7\n"
+      "xian\t先\t40\n"
+      "chifan\t吃饭\t15\n";
+  std::string path = (std::filesystem::temp_directory_path() / "of_test_lexicon.tsv").string();
+  std::ofstream f(path, std::ios::binary);
+  f.write(kTsv, (std::streamsize)std::strlen(kTsv));
+  return path;
+}
+
+static void check_cands(const std::vector<Candidate>& got,
+                        const std::vector<std::string>& want_texts,
+                        const std::vector<double>& want_scores, const std::string& what) {
+  check(got.size() == want_texts.size(), what + " count");
+  size_t n = std::min(got.size(), want_texts.size());
+  for (size_t i = 0; i < n; ++i) {
+    check_str(what + " text", got[i].text, want_texts[i]);
+    check(std::fabs(got[i].score - want_scores[i]) < 1e-9, what + " score");
+    check_str(what + " source", got[i].source, "lexicon");
+  }
+}
+
+static void test_lexicon() {
+  std::string path = write_temp_tsv();
+  Lexicon lx;
+  std::string err;
+  check(lx.load(path, &err), "lexicon load: " + err);
+  check(lx.size() == 9, "lexicon size");
+
+  check_cands(lx.lookup_exact("nihao", 5), {"你好", "泥嚎"}, {100, 5}, "exact nihao");
+  check_cands(lx.lookup_exact("zzz", 5), {}, {}, "exact miss");
+  check_cands(lx.lookup_prefix("nihao", 10), {"你好啊"}, {50}, "prefix completions only");
+  check_cands(lx.lookup("nihao", 5), {"你好", "你好啊", "泥嚎"}, {100, 50, 5},
+              "lookup exact+prefix freq-sorted");
+  check_cands(lx.lookup_jianpin("nh", 10), {"你好", "泥嚎"}, {100, 5}, "jianpin nh");
+  check_cands(lx.lookup_jianpin("jttq", 10), {"今天天气"}, {9}, "jianpin jttq");
+  check_cands(lx.lookup_jianpin("jt", 10), {"今天"}, {20}, "jianpin jt");
+  check_cands(lx.lookup_jianpin("xian", 10), {"先", "西安"}, {40, 7}, "jianpin xian");
+  check_cands(lx.lookup_jianpin("cf", 10), {"吃饭"}, {15}, "jianpin cf");
+
+  check_str("initials nihao", Lexicon::initials_of("nihao"), "nh");
+  check_str("initials xian", Lexicon::initials_of("xian"), "x");
+  check_str("initials jintiantianqi", Lexicon::initials_of("jintiantianqi"), "jttq");
+  check_str("initials zhongguo", Lexicon::initials_of("zhongguo"), "zg");
+  check_str("initials shanghai", Lexicon::initials_of("shanghai"), "sh");
+  check_str("initials fallback", Lexicon::initials_of("jttq"), "jttq");
+
+  check(!lx.load("/nonexistent/nope.tsv", &err), "lexicon load failure");
+  std::filesystem::remove(path);
+}
+
+static void test_lexicon_composition() {
+  static const char* kTsv =
+      "jintian\t今天\t20\n"
+      "tianqi\t天气\t15\n"
+      "jin\t进\t100\n"
+      "tian\t天\t80\n"
+      "qi\t起\t70\n"
+      "hao\t好\t50\n";
+  std::string path = (std::filesystem::temp_directory_path() / "of_test_lexicon_dp.tsv").string();
+  {
+    std::ofstream f(path, std::ios::binary);
+    f.write(kTsv, (std::streamsize)std::strlen(kTsv));
+  }
+  Lexicon lx;
+  std::string err;
+  check(lx.load(path, &err), "dp lexicon load: " + err);
+
+  std::vector<Candidate> got = lx.lookup("jintiantianqi", 5);
+  check(got.size() == 1, "dp jintiantianqi count");
+  if (!got.empty()) {
+    check_str("dp jintiantianqi text", got[0].text, "今天天气");
+    check_str("dp jintiantianqi source", got[0].source, "lexicon");
+  }
+
+  std::vector<Candidate> got2 = lx.lookup("jintianhao", 5);
+  check(got2.size() == 1, "dp jintianhao count");
+  if (!got2.empty()) {
+    check_str("dp jintianhao text", got2[0].text, "今天好");
+    check_str("dp jintianhao source", got2[0].source, "lexicon");
+  }
+
+  check(lx.lookup("jtq", 5).empty(), "dp skips short input");
+  check(lx.lookup("jintian tianqi", 5).empty(), "dp skips non-alpha input");
+  std::filesystem::remove(path);
+}
+
+static void test_repetition_loop() {
+  check(has_repetition_loop("这这这这"), "repetition 4 cjk");
+  check(has_repetition_loop("哈哈哈哈"), "repetition 4 ha");
+  check(has_repetition_loop("aaaa"), "repetition 4 ascii");
+  check(has_repetition_loop("\xf0\x9f\x98\x80\xf0\x9f\x98\x80\xf0\x9f\x98\x80\xf0\x9f\x98\x80"),
+        "repetition 4 emoji");
+  check(!has_repetition_loop("你好啊"), "no repetition");
+  check(!has_repetition_loop("哈哈哈"), "3 repeated codepoints not a loop");
+  check(!has_repetition_loop("你好好好"), "3 identical after different char not a loop");
+  check(!has_repetition_loop(""), "empty has no loop");
+}
+
+// ---------------------------------------------------------------------------
+// UserDict
+// ---------------------------------------------------------------------------
+static std::string temp_db_path() {
+  std::string name = "of_test_userdict_" + std::to_string((long)getpid()) + ".db";
+  return (std::filesystem::temp_directory_path() / name).string();
+}
+
+static void test_userdict() {
+  std::string path = temp_db_path();
+  std::filesystem::remove(path);
+  std::string err;
+  {
+    UserDict d(path);
+    check(d.open(&err), "userdict open: " + err);
+    check(d.record_commit("nihao", "你好", &err), "commit 1: " + err);
+    check(d.record_commit("nihao", "你好", &err), "commit 2");
+    check(d.record_commit("nihao", "你好", &err), "commit 3");
+    check(d.record_commit("nihao", "泥嚎", &err), "commit 4");
+    check(d.record_commit("jintian", "今天", &err), "commit 5");
+    check(!d.record_commit("", "x", &err), "empty pinyin rejected");
+
+    std::vector<Candidate> got = d.query("nihao", 5);
+    check(got.size() == 2, "userdict nihao count");
+    if (got.size() == 2) {
+      check_str("userdict word0", got[0].text, "你好");
+      check(std::fabs(got[0].score - 3.0) < 0.05, "boost by count");
+      check_str("userdict word1", got[1].text, "泥嚎");
+      check_str("userdict source", got[0].source, "user");
+    }
+    check(d.query("meiyou", 5).empty(), "userdict miss");
+  }
+  {
+    // persistence across reopen
+    UserDict d(path);
+    check(d.open(&err), "userdict reopen: " + err);
+    std::vector<Candidate> got = d.query("nihao", 5);
+    check(got.size() == 2 && got[0].text == "你好" && got[1].text == "泥嚎",
+          "userdict persistence");
+  }
+  {
+    // recency decay: 泥嚎 count 3 backdated 100 days loses to fresh 你好 count 1
+    UserDict d(path);
+    check(d.open(&err), "userdict open2: " + err);
+    sqlite3* raw = nullptr;
+    check(sqlite3_open(path.c_str(), &raw) == SQLITE_OK, "raw sqlite open");
+    check(sqlite3_exec(raw, "DELETE FROM user_words;", nullptr, nullptr, nullptr) == SQLITE_OK,
+          "reset rows");
+    sqlite3_close(raw);
+
+    check(d.record_commit("nihao", "你好", &err), "recommit 你好");
+    check(d.record_commit("nihao", "泥嚎", &err), "recommit 泥嚎 x1");
+    check(d.record_commit("nihao", "泥嚎", &err), "recommit 泥嚎 x2");
+    check(d.record_commit("nihao", "泥嚎", &err), "recommit 泥嚎 x3");
+
+    check(sqlite3_open(path.c_str(), &raw) == SQLITE_OK, "raw sqlite open2");
+    check(sqlite3_exec(raw, "UPDATE user_words SET last_used = last_used - 100 * 86400"
+                            " WHERE word = '泥嚎';",
+                       nullptr, nullptr, nullptr) == SQLITE_OK,
+          "backdate 泥嚎");
+    sqlite3_close(raw);
+
+    std::vector<Candidate> got = d.query("nihao", 5);
+    check(got.size() == 2, "decay count");
+    if (got.size() == 2) {
+      check_str("decay winner", got[0].text, "你好");
+      check(std::fabs(got[0].score - 1.0) < 0.05, "decay fresh score");
+      check_str("decay loser", got[1].text, "泥嚎");
+      double want = 3.0 * std::pow(0.5, 100.0 / 30.0);
+      check(std::fabs(got[1].score - want) < 1e-6, "decay backdated score");
+    }
+    check(d.record_commit("nihao", "你好", &err), "recommit 你好 again");
+    std::vector<Candidate> got2 = d.query("nihao", 5);
+    check(got2.size() == 2 && got2[0].text == "你好" &&
+              std::fabs(got2[0].score - 2.0) < 0.05,
+          "increment boost");
+  }
+  std::filesystem::remove(path);
+}
+
+int main() {
+  test_protocol_parse();
+  test_protocol_serialize();
+  test_lexicon();
+  test_lexicon_composition();
+  test_repetition_loop();
+  test_userdict();
+  std::printf("%d checks, %d failures\n", g_checks, g_failures);
+  return g_failures == 0 ? 0 : 1;
+}

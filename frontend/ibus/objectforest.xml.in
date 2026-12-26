@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ObjectForest IBus component (rendered by install.sh) -->
+<component>
+    <name>org.freedesktop.IBus.ObjectForest</name>
+    <description>ObjectForest Component</description>
+    <exec>@EXEC_PATH@ --ibus</exec>
+    <version>0.1.0</version>
+    <author>ObjectForest Developers</author>
+    <license>MIT</license>
+    <homepage>https://github.com/ObjectForest/ObjectForest</homepage>
+    <textdomain>objectforest</textdomain>
+
+    <!-- for engines -->
+    <observed-paths>
+        <path>@PROJECT_ROOT@/artifacts/models</path>
+    </observed-paths>
+    <engines>
+        <engine>
+            <name>objectforest</name>
+            <longname>ObjectForest</longname>
+            <description>Offline neural Chinese Pinyin IME (Qwen3-arch)</description>
+            <language>zh</language>
+            <license>MIT</license>
+            <author>ObjectForest Developers</author>
+            <layout>us</layout>
+            <symbol>森</symbol>
+            <rank>1</rank>
+        </engine>
+    </engines>
+</component>

@@ -1,0 +1,33 @@
+# Python / venv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Data, third_party & artifacts
+third_party/
+data/lexicon.tsv
+data/chars.txt
+data/processed_*/
+data/raw/
+artifacts/
+
+# C++ builds
+engine/build/
+build/
+*.o
+*.a
+*.so
+
+# Local runtime state
+*.db
+*.db-journal
+*.db-wal
+*.sock
+*.log
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/

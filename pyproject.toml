@@ -1,0 +1,9 @@
+[project]
+name = "objectforest"
+version = "0.1.0"
+description = "Linux-native neural Chinese Pinyin IME powered by a from-scratch Qwen3-arch small language model"
+requires-python = ">=3.12,<3.13"
+
+[tool.pytest.ini_options]
+testpaths = ["tokenizer", "data", "train"]
+python_files = ["test_*.py"]

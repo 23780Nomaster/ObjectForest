@@ -1,0 +1,131 @@
+{"id": "q001", "category": "quanpin", "context": "", "pinyin": "nihao", "expected": "你好"}
+{"id": "q002", "category": "quanpin", "context": "", "pinyin": "zaoshanghao", "expected": "早上好"}
+{"id": "q003", "category": "quanpin", "context": "", "pinyin": "xiexie", "expected": "谢谢"}
+{"id": "q004", "category": "quanpin", "context": "", "pinyin": "zaijian", "expected": "再见"}
+{"id": "q005", "category": "quanpin", "context": "", "pinyin": "duibuqi", "expected": "对不起"}
+{"id": "q006", "category": "quanpin", "context": "", "pinyin": "meiguanxi", "expected": "没关系"}
+{"id": "q007", "category": "quanpin", "context": "", "pinyin": "jintiantianqibucuo", "expected": "今天天气不错"}
+{"id": "q008", "category": "quanpin", "context": "", "pinyin": "wanshangyiqichifan", "expected": "晚上一起吃饭"}
+{"id": "q009", "category": "quanpin", "context": "", "pinyin": "woxiangchijiaozi", "expected": "我想吃饺子"}
+{"id": "q010", "category": "quanpin", "context": "", "pinyin": "niquguogongyuanma", "expected": "你去过公园吗"}
+{"id": "q011", "category": "quanpin", "context": "", "pinyin": "mingtianyaokaoshi", "expected": "明天要考试"}
+{"id": "q012", "category": "quanpin", "context": "", "pinyin": "tazhengzaishuijiao", "expected": "他正在睡觉"}
+{"id": "q013", "category": "quanpin", "context": "", "pinyin": "womenquchaoshiba", "expected": "我们去超市吧"}
+{"id": "q014", "category": "quanpin", "context": "", "pinyin": "zhegedifanghenpiaoliang", "expected": "这个地方很漂亮"}
+{"id": "q015", "category": "quanpin", "context": "", "pinyin": "dianyingjidiankaishi", "expected": "电影几点开始"}
+{"id": "q016", "category": "quanpin", "context": "", "pinyin": "wozuotianjiabanle", "expected": "我昨天加班了"}
+{"id": "q017", "category": "quanpin", "context": "", "pinyin": "shoujiwangjidaile", "expected": "手机忘记带了"}
+{"id": "q018", "category": "quanpin", "context": "", "pinyin": "fandianzainaer", "expected": "饭店在哪儿"}
+{"id": "q019", "category": "quanpin", "context": "", "pinyin": "tamenmingtianchuchai", "expected": "他们明天出差"}
+{"id": "q020", "category": "quanpin", "context": "", "pinyin": "xiawusandianjian", "expected": "下午三点见"}
+{"id": "q021", "category": "quanpin", "context": "", "pinyin": "woyaomaiyipingshui", "expected": "我要买一瓶水"}
+{"id": "q022", "category": "quanpin", "context": "", "pinyin": "dajiadouhenmang", "expected": "大家都很忙"}
+{"id": "q023", "category": "quanpin", "context": "", "pinyin": "haizizhengzaixiezuoye", "expected": "孩子正在写作业"}
+{"id": "q024", "category": "quanpin", "context": "", "pinyin": "zuijintianqizhenre", "expected": "最近天气真热"}
+{"id": "q025", "category": "quanpin", "context": "", "pinyin": "woxihuankanshu", "expected": "我喜欢看书"}
+{"id": "q026", "category": "quanpin", "context": "", "pinyin": "tazaichufangzuofan", "expected": "他在厨房做饭"}
+{"id": "q027", "category": "quanpin", "context": "", "pinyin": "xiatianhenre", "expected": "夏天很热"}
+{"id": "q028", "category": "quanpin", "context": "", "pinyin": "dongtianhuihenleng", "expected": "冬天会很冷"}
+{"id": "q029", "category": "quanpin", "context": "", "pinyin": "zhegedongxiduoshaoqian", "expected": "这个东西多少钱"}
+{"id": "q030", "category": "quanpin", "context": "", "pinyin": "bangwoyixiahaoma", "expected": "帮我一下好吗"}
+{"id": "q031", "category": "quanpin", "context": "", "pinyin": "tamenhechaqule", "expected": "他们喝茶去了"}
+{"id": "q032", "category": "quanpin", "context": "", "pinyin": "wodeyaoshidiule", "expected": "我的钥匙丢了"}
+{"id": "q033", "category": "quanpin", "context": "", "pinyin": "mingtiankaishixiayule", "expected": "明天开始下雨了"}
+{"id": "q034", "category": "quanpin", "context": "", "pinyin": "womenyiqiqupaobu", "expected": "我们一起去跑步"}
+{"id": "q035", "category": "quanpin", "context": "", "pinyin": "zhoumoxiuxi", "expected": "周末休息"}
+{"id": "q036", "category": "quanpin", "context": "", "pinyin": "jinnianxiatiantiebiere", "expected": "今年夏天特别热"}
+{"id": "j001", "category": "jianpin", "context": "", "pinyin": "nh", "expected": "你好"}
+{"id": "j002", "category": "jianpin", "context": "", "pinyin": "zsh", "expected": "早上好"}
+{"id": "j003", "category": "jianpin", "context": "", "pinyin": "xx", "expected": "谢谢"}
+{"id": "j004", "category": "jianpin", "context": "", "pinyin": "dbq", "expected": "对不起"}
+{"id": "j005", "category": "jianpin", "context": "", "pinyin": "jttqbc", "expected": "今天天气不错"}
+{"id": "j006", "category": "jianpin", "context": "", "pinyin": "wsyqcf", "expected": "晚上一起吃饭"}
+{"id": "j007", "category": "jianpin", "context": "", "pinyin": "wxchjz", "expected": "我想吃饺子"}
+{"id": "j008", "category": "jianpin", "context": "", "pinyin": "mtyks", "expected": "明天要考试"}
+{"id": "j009", "category": "jianpin", "context": "", "pinyin": "wqcsb", "expected": "我们去超市吧"}
+{"id": "j010", "category": "jianpin", "context": "", "pinyin": "dyjdks", "expected": "电影几点开始"}
+{"id": "j011", "category": "jianpin", "context": "", "pinyin": "sjwjdl", "expected": "手机忘记带了"}
+{"id": "j012", "category": "jianpin", "context": "", "pinyin": "wmdyx", "expected": "我们等一下"}
+{"id": "j013", "category": "jianpin", "context": "", "pinyin": "nzmzmm", "expected": "你怎么这么慢"}
+{"id": "j014", "category": "jianpin", "context": "", "pinyin": "tbzsm", "expected": "他在做什么"}
+{"id": "j015", "category": "jianpin", "context": "", "pinyin": "wsjl", "expected": "我睡觉了"}
+{"id": "j016", "category": "jianpin", "context": "", "pinyin": "djhh", "expected": "大家很好"}
+{"id": "j017", "category": "jianpin", "context": "", "pinyin": "qbgy", "expected": "钱不够用"}
+{"id": "j018", "category": "jianpin", "context": "", "pinyin": "zyxw", "expected": "作业写完"}
+{"id": "m001", "category": "mixed", "context": "", "pinyin": "jintian tq bc", "expected": "今天天气不错"}
+{"id": "m002", "category": "mixed", "context": "", "pinyin": "wanshang yq cf", "expected": "晚上一起吃饭"}
+{"id": "m003", "category": "mixed", "context": "", "pinyin": "wo xiang chjz", "expected": "我想吃饺子"}
+{"id": "m004", "category": "mixed", "context": "", "pinyin": "mtian yao ks", "expected": "明天要考试"}
+{"id": "m005", "category": "mixed", "context": "", "pinyin": "women q cs b", "expected": "我们去超市吧"}
+{"id": "m006", "category": "mixed", "context": "", "pinyin": "dianying jd ks", "expected": "电影几点开始"}
+{"id": "m007", "category": "mixed", "context": "", "pinyin": "shouji wj dl", "expected": "手机忘记带了"}
+{"id": "m008", "category": "mixed", "context": "", "pinyin": "ta zai zuo sm", "expected": "他在做什么"}
+{"id": "m009", "category": "mixed", "context": "", "pinyin": "dj dou hm", "expected": "大家都很忙"}
+{"id": "m010", "category": "mixed", "context": "", "pinyin": "wo xihuan ksh", "expected": "我喜欢看书"}
+{"id": "m011", "category": "mixed", "context": "", "pinyin": "ta zai cf zf", "expected": "他在厨房做饭"}
+{"id": "m012", "category": "mixed", "context": "", "pinyin": "xw san dian j", "expected": "下午三点见"}
+{"id": "m013", "category": "mixed", "context": "", "pinyin": "wo ym yiping sh", "expected": "我要买一瓶水"}
+{"id": "m014", "category": "mixed", "context": "", "pinyin": "zg dif h pl", "expected": "这个地方很漂亮"}
+{"id": "m015", "category": "mixed", "context": "", "pinyin": "zuijin tq zh r", "expected": "最近天气真热"}
+{"id": "m016", "category": "mixed", "context": "", "pinyin": "hz zz xie zy", "expected": "孩子正在写作业"}
+{"id": "m017", "category": "mixed", "context": "", "pinyin": "wd yaoshi diul", "expected": "我的钥匙丢了"}
+{"id": "m018", "category": "mixed", "context": "", "pinyin": "wm yq qu paob", "expected": "我们一起去跑步"}
+{"id": "cd001", "category": "context_disambiguation", "context": "他在医院工作，是一名", "pinyin": "yisheng", "expected": "医生"}
+{"id": "cd002", "category": "context_disambiguation", "context": "这是他", "pinyin": "yisheng", "expected": "一生"}
+{"id": "cd003", "category": "context_disambiguation", "context": "他喜欢听", "pinyin": "yinyue", "expected": "音乐"}
+{"id": "cd004", "category": "context_disambiguation", "context": "远处", "pinyin": "yinyue", "expected": "隐约"}
+{"id": "cd005", "category": "context_disambiguation", "context": "我没有", "pinyin": "shijian", "expected": "时间"}
+{"id": "cd006", "category": "context_disambiguation", "context": "真理来自", "pinyin": "shijian", "expected": "实践"}
+{"id": "cd007", "category": "context_disambiguation", "context": "这个", "pinyin": "shijian", "expected": "事件"}
+{"id": "cd008", "category": "context_disambiguation", "context": "这道数学", "pinyin": "gongshi", "expected": "公式"}
+{"id": "cd009", "category": "context_disambiguation", "context": "这是", "pinyin": "gongshi", "expected": "公事"}
+{"id": "cd010", "category": "context_disambiguation", "context": "", "pinyin": "zhishijiushililiang", "expected": "知识就是力量"}
+{"id": "cd011", "category": "context_disambiguation", "context": "我", "pinyin": "zhishi", "expected": "只是"}
+{"id": "cd012", "category": "context_disambiguation", "context": "这个", "pinyin": "fangan", "expected": "方案"}
+{"id": "cd013", "category": "context_disambiguation", "context": "他对此很", "pinyin": "fangan", "expected": "反感"}
+{"id": "cd014", "category": "context_disambiguation", "context": "他说的很有", "pinyin": "daoli", "expected": "道理"}
+{"id": "cd015", "category": "context_disambiguation", "context": "他在练习", "pinyin": "daoli", "expected": "倒立"}
+{"id": "cd016", "category": "context_disambiguation", "context": "我的", "pinyin": "shouji", "expected": "手机"}
+{"id": "cd017", "category": "context_disambiguation", "context": "他在", "pinyin": "shouji", "expected": "收集"}
+{"id": "cd018", "category": "context_disambiguation", "context": "这个", "pinyin": "xingqi", "expected": "星期"}
+{"id": "cd019", "category": "context_disambiguation", "context": "最近", "pinyin": "xingqi", "expected": "兴起"}
+{"id": "cd020", "category": "context_disambiguation", "context": "总会有", "pinyin": "banfa", "expected": "办法"}
+{"id": "cd021", "category": "context_disambiguation", "context": "学校", "pinyin": "banfa", "expected": "颁发"}
+{"id": "cd022", "category": "context_disambiguation", "context": "请", "pinyin": "jieshi", "expected": "解释"}
+{"id": "cd023", "category": "context_disambiguation", "context": "这块木头很", "pinyin": "jieshi", "expected": "结实"}
+{"id": "t001", "category": "typo", "context": "", "pinyin": "nihoa", "expected": "你好"}
+{"id": "t002", "category": "typo", "context": "", "pinyin": "zaoshangjao", "expected": "早上好"}
+{"id": "t003", "category": "typo", "context": "", "pinyin": "xixie", "expected": "谢谢"}
+{"id": "t004", "category": "typo", "context": "", "pinyin": "zaijina", "expected": "再见"}
+{"id": "t005", "category": "typo", "context": "", "pinyin": "dubuqi", "expected": "对不起"}
+{"id": "t006", "category": "typo", "context": "", "pinyin": "jintiantianqu", "expected": "今天天气"}
+{"id": "t007", "category": "typo", "context": "", "pinyin": "wanshangyiqichifna", "expected": "晚上一起吃饭"}
+{"id": "t008", "category": "typo", "context": "", "pinyin": "woxiangchjiaozi", "expected": "我想吃饺子"}
+{"id": "t009", "category": "typo", "context": "", "pinyin": "mingtianyaokaoshj", "expected": "明天要考试"}
+{"id": "t010", "category": "typo", "context": "", "pinyin": "tazhengzaishuijioa", "expected": "他正在睡觉"}
+{"id": "t011", "category": "typo", "context": "", "pinyin": "zhegedifanghenpiaoliag", "expected": "这个地方很漂亮"}
+{"id": "t012", "category": "typo", "context": "", "pinyin": "dainyingjidiankaishi", "expected": "电影几点开始"}
+{"id": "t013", "category": "typo", "context": "", "pinyin": "shoujiwangjidaole", "expected": "手机忘记带了"}
+{"id": "t014", "category": "typo", "context": "", "pinyin": "xiawusndianjian", "expected": "下午三点见"}
+{"id": "t015", "category": "typo", "context": "", "pinyin": "woyaomaiypingshui", "expected": "我要买一瓶水"}
+{"id": "t016", "category": "typo", "context": "", "pinyin": "dajiadouhenmanf", "expected": "大家都很忙"}
+{"id": "t017", "category": "typo", "context": "", "pinyin": "zuijintianqizhener", "expected": "最近天气真热"}
+{"id": "t018", "category": "typo", "context": "", "pinyin": "womenyqiqupaobu", "expected": "我们一起去跑步"}
+{"id": "em001", "category": "english_mix", "context": "", "pinyin": "yong python xiedaima", "expected": "用python写代码"}
+{"id": "em002", "category": "english_mix", "context": "", "pinyin": "woxihuan linux xitong", "expected": "我喜欢linux系统"}
+{"id": "em003", "category": "english_mix", "context": "", "pinyin": "shuru 123 ranhouhuiche", "expected": "输入123然后回车"}
+{"id": "em004", "category": "english_mix", "context": "", "pinyin": "dakai app kankan", "expected": "打开app看看"}
+{"id": "em005", "category": "english_mix", "context": "", "pinyin": "tazaixue golang", "expected": "他在学golang"}
+{"id": "em006", "category": "english_mix", "context": "", "pinyin": "shouji lian wifi shangwang", "expected": "手机连wifi上网"}
+{"id": "em007", "category": "english_mix", "context": "", "pinyin": "yong git tijiaodaima", "expected": "用git提交代码"}
+{"id": "em008", "category": "english_mix", "context": "", "pinyin": "zhege bug zenmexiu", "expected": "这个bug怎么修"}
+{"id": "em009", "category": "english_mix", "context": "", "pinyin": "woxiazai chrome liulanqi", "expected": "我下载chrome浏览器"}
+{"id": "em010", "category": "english_mix", "context": "", "pinyin": "python he java douhui", "expected": "python和java都会"}
+{"id": "em011", "category": "english_mix", "context": "", "pinyin": "CPU zhanyonglv taigao", "expected": "CPU占用率太高"}
+{"id": "em012", "category": "english_mix", "context": "", "pinyin": "ba wenjian fuzhi dao USB", "expected": "把文件复制到USB"}
+{"id": "em013", "category": "english_mix", "context": "", "pinyin": "shurumima 123456 denglu", "expected": "输入密码123456登录"}
+{"id": "em014", "category": "english_mix", "context": "", "pinyin": "ta de ID shi 8888", "expected": "他的ID是8888"}
+{"id": "em015", "category": "english_mix", "context": "", "pinyin": "yong vim bianjiwenjian", "expected": "用vim编辑文件"}
+{"id": "em016", "category": "english_mix", "context": "", "pinyin": "GPS dingwei buzhun", "expected": "GPS定位不准"}
+{"id": "em017", "category": "english_mix", "context": "", "pinyin": "fasong youjian dao gmail", "expected": "发送邮件到gmail"}
+{"id": "em018", "category": "english_mix", "context": "", "pinyin": "kaihui yong zoom haishi teams", "expected": "开会用zoom还是teams"}
