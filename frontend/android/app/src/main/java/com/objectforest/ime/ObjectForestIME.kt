@@ -132,6 +132,8 @@ class ObjectForestIME : InputMethodService() {
     private var t9Pinyins: List<String> = emptyList()
     private var t9Selected = 0
     private var t9FilterSelected = false
+    private var t9LockedPinyin = ""
+    private var t9LockedLen = 0
     private var candidates: List<EngineCandidate> = emptyList()
     private var coinedPinyin = ""     // accumulated across partial commits for auto phrase coining
     private var coinedWord = ""
@@ -337,6 +339,10 @@ class ObjectForestIME : InputMethodService() {
     private fun displayPreedit(): String {
         if (t9Mode) {
             if (t9Digits.isEmpty()) return ""
+            val remDigits = if (t9LockedLen in 0..t9Digits.length) t9Digits.substring(t9LockedLen) else ""
+            if (t9LockedPinyin.isNotEmpty()) {
+                return if (remDigits.isEmpty()) t9LockedPinyin else t9LockedPinyin + "'" + remDigits
+            }
             if (t9FilterSelected) return t9Pinyins.getOrNull(t9Selected) ?: t9Digits
             val top = t9Pinyins.firstOrNull()
             return if (top != null && top.length == t9Digits.length) top else t9Digits
@@ -391,6 +397,8 @@ class ObjectForestIME : InputMethodService() {
         val digits = t9Digits
         val selectedIdx = t9Selected
         val filterSelected = t9FilterSelected
+        val lockedPinyin = t9LockedPinyin
+        val lockedLen = t9LockedLen
 
         if (!t9 && rawPreedit.isEmpty()) {
             queryPending = false
@@ -431,19 +439,53 @@ class ObjectForestIME : InputMethodService() {
                             vuMode.query("u$py").map { EngineCandidate(it, 1.0, "vu", 0) }
                         }
                         t9 -> {
-                            val pys = EngineBridge.queryT9Pinyins(digits)
-                            pinyinsOut = pys
-                            if (ModelAssetManager.isReady) {
-                                if (filterSelected) {
-                                    val py = pys.getOrNull(selectedIdx) ?: digits
-                                    // Filtered to a full chosen pinyin -> consumed is full t9Digits.
-                                    EngineBridge.query(context, py, TOP_K)
-                                        .map { it.copy(consumed = 0) }
+                            if (lockedPinyin.isNotEmpty()) {
+                                val remDigits =
+                                    if (lockedLen in 0..digits.length) digits.substring(lockedLen) else ""
+                                if (remDigits.isNotEmpty()) {
+                                    val pys = EngineBridge.queryT9Pinyins(remDigits)
+                                    pinyinsOut = pys
+                                    if (ModelAssetManager.isReady) {
+                                        val topRem = pys.firstOrNull()
+                                            ?.takeIf { it.length == remDigits.length } ?: ""
+                                        val full = if (topRem.isNotEmpty()) {
+                                            EngineBridge.query(context, lockedPinyin + "'" + topRem, TOP_K)
+                                        } else {
+                                            emptyList()
+                                        }
+                                        if (full.size >= 3) {
+                                            full.map { it.copy(consumed = 0) }
+                                        } else {
+                                            EngineBridge.query(context, lockedPinyin, TOP_K)
+                                                .map { it.copy(consumed = lockedLen) }
+                                        }
+                                    } else {
+                                        emptyList()
+                                    }
                                 } else {
-                                    EngineBridge.queryT9(context, digits, TOP_K)
+                                    pinyinsOut = emptyList()
+                                    if (ModelAssetManager.isReady) {
+                                        EngineBridge.query(context, lockedPinyin, TOP_K)
+                                            .map { it.copy(consumed = 0) }
+                                    } else {
+                                        emptyList()
+                                    }
                                 }
                             } else {
-                                emptyList()
+                                val pys = EngineBridge.queryT9Pinyins(digits)
+                                pinyinsOut = pys
+                                if (ModelAssetManager.isReady) {
+                                    if (filterSelected) {
+                                        val py = pys.getOrNull(selectedIdx) ?: digits
+                                        // Filtered to a full chosen pinyin -> consumed is full t9Digits.
+                                        EngineBridge.query(context, py, TOP_K)
+                                            .map { it.copy(consumed = 0) }
+                                    } else {
+                                        EngineBridge.queryT9(context, digits, TOP_K)
+                                    }
+                                } else {
+                                    emptyList()
+                                }
                             }
                         }
                         vu -> vuMode.query(rawPreedit)
@@ -471,7 +513,9 @@ class ObjectForestIME : InputMethodService() {
                         updateKeyboardVisibility()
                     }
                     renderCandidates()
-                    if (t9) renderPinyinStrip(resetScroll = !filterSelected)
+                    if (t9) renderPinyinStrip(
+                        resetScroll = !filterSelected || lockedPinyin.isNotEmpty()
+                    )
                 }
             }
         } catch (_: RejectedExecutionException) {
@@ -536,7 +580,7 @@ class ObjectForestIME : InputMethodService() {
             if (digit !in '2'..'9') return
             t9Digits += digit
             t9Selected = 0
-            t9FilterSelected = false
+            t9FilterSelected = t9LockedLen > 0
             t9Pinyins = emptyList()
             updateComposingText()
             requestQuery()
@@ -655,11 +699,19 @@ class ObjectForestIME : InputMethodService() {
         }
         if (t9Mode) {
             if (t9Digits.isNotEmpty()) {
-                t9Digits = t9Digits.dropLast(1)
+                if (t9LockedPinyin.isNotEmpty() && t9LockedLen >= t9Digits.length) {
+                    t9LockedPinyin = ""
+                    t9LockedLen = 0
+                } else {
+                    t9Digits = t9Digits.dropLast(1)
+                }
                 t9Selected = 0
-                t9FilterSelected = false
+                t9FilterSelected = t9LockedLen > 0
                 t9Pinyins = emptyList()
                 if (t9Digits.isEmpty()) {
+                    t9LockedPinyin = ""
+                    t9LockedLen = 0
+                    t9FilterSelected = false
                     coinedPinyin = ""
                     coinedWord = ""
                 }
@@ -733,6 +785,8 @@ class ObjectForestIME : InputMethodService() {
     private fun onToggleLayout() {
         clearComposition(resetNative = true)
         t9FilterSelected = false
+        t9LockedPinyin = ""
+        t9LockedLen = 0
         returnToT9OnCn = false
         t9Mode = !t9Mode
         symbolKeypadVisible = false
@@ -770,6 +824,17 @@ class ObjectForestIME : InputMethodService() {
         requestQuery()
     }
 
+    private fun t9CommitPinyin(consumed: Int): String = when {
+        t9LockedPinyin.isEmpty() -> t9Digits
+        t9LockedLen == t9Digits.length -> t9LockedPinyin
+        consumed == 0 -> {
+            val remLen = t9Digits.length - t9LockedLen
+            val topRem = t9Pinyins.firstOrNull()?.takeIf { it.length == remLen }
+            if (topRem != null) t9LockedPinyin + "'" + topRem else t9LockedPinyin
+        }
+        else -> t9LockedPinyin
+    }
+
     private fun commitCandidate(index: Int, allowPartial: Boolean = true) {
         if (index !in candidates.indices) return
         val cand = candidates[index]
@@ -779,8 +844,12 @@ class ObjectForestIME : InputMethodService() {
             updateKeyboardVisibility()
         }
         if (t9Mode) {
-            if (allowPartial && !t9FilterSelected && cand.consumed in 1 until t9Digits.length) {
-                val segDigits = t9Digits.substring(0, cand.consumed)
+            if (allowPartial && cand.consumed in 1 until t9Digits.length) {
+                val segPy = if (t9LockedPinyin.isNotEmpty() && t9LockedLen == cand.consumed) {
+                    t9LockedPinyin
+                } else {
+                    t9Digits.substring(0, cand.consumed)
+                }
                 val remDigits = t9Digits.substring(cand.consumed)
                 if (remDigits.isNotEmpty()) {
                     try {
@@ -788,22 +857,20 @@ class ObjectForestIME : InputMethodService() {
                     } catch (_: Throwable) {
                     }
                     composingText = ""
-                    coinedPinyin += segDigits
+                    coinedPinyin += segPy
                     coinedWord += text
                     t9Digits = remDigits
                     t9Selected = 0
                     t9FilterSelected = false
                     t9Pinyins = emptyList()
+                    t9LockedPinyin = ""
+                    t9LockedLen = 0
                     updateComposingText()
                     requestQuery()
                     return
                 }
             }
-            val py = if (t9FilterSelected) {
-                t9Pinyins.getOrNull(t9Selected) ?: t9Digits
-            } else {
-                t9Digits
-            }
+            val py = t9CommitPinyin(cand.consumed)
             doCommit(text, py, learn = true)
             return
         }
@@ -851,6 +918,8 @@ class ObjectForestIME : InputMethodService() {
             t9Pinyins = emptyList()
             t9Selected = 0
             t9FilterSelected = false
+            t9LockedPinyin = ""
+            t9LockedLen = 0
             candidates = emptyList()
             coinedPinyin = ""
             coinedWord = ""
@@ -884,6 +953,8 @@ class ObjectForestIME : InputMethodService() {
         t9Pinyins = emptyList()
         t9Selected = 0
         t9FilterSelected = false
+        t9LockedPinyin = ""
+        t9LockedLen = 0
         candidates = emptyList()
         updateSubToolUi()
         updateKeyboardVisibility()
@@ -924,6 +995,8 @@ class ObjectForestIME : InputMethodService() {
             t9Pinyins = emptyList()
             t9Selected = 0
             t9FilterSelected = false
+            t9LockedPinyin = ""
+            t9LockedLen = 0
             candidates = emptyList()
             coinedPinyin = ""
             coinedWord = ""
@@ -1795,7 +1868,7 @@ class ObjectForestIME : InputMethodService() {
             background = KeyboardDrawables.makePopupDrawable(d, config)
         }
         val activeKey = if (t9Mode) {
-            if (t9FilterSelected) (t9Pinyins.getOrNull(t9Selected) ?: t9Digits) else t9Digits
+            t9CommitPinyin(cand.consumed)
         } else {
             preedit
         }
@@ -2059,9 +2132,13 @@ class ObjectForestIME : InputMethodService() {
     }
 
     private fun onT9PinyinSelected(index: Int) {
-        if (!t9Mode || index !in t9Pinyins.indices) return
-        t9Selected = index
-        t9FilterSelected = true
+        if (!t9Mode) return
+        val chosen = t9Pinyins.getOrNull(index) ?: return
+        t9LockedPinyin += chosen
+        t9LockedLen = (t9LockedLen + chosen.length).coerceAtMost(t9Digits.length)
+        t9Selected = 0
+        t9Pinyins = emptyList()
+        t9FilterSelected = t9LockedLen > 0
         updateComposingText()
         renderPinyinStrip()
         requestQuery()
