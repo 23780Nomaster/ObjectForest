@@ -67,17 +67,20 @@ class MainActivity : Activity() {
     }
 
     private fun isOurImeEnabled(): Boolean {
-        val enabled = Settings.Secure.getString(
-            contentResolver, Settings.Secure.ENABLED_INPUT_METHODS
-        ) ?: return false
-        return enabled.split(':').any { it.startsWith(IME_ID_PREFIX) }
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            ?: return false
+        return runCatching {
+            imm.enabledInputMethodList.any { it.packageName == packageName }
+        }.getOrDefault(false)
     }
 
     private fun isOurImeSelected(): Boolean {
-        val current = Settings.Secure.getString(
-            contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD
-        ) ?: return false
-        return current.startsWith(IME_ID_PREFIX)
+        return runCatching {
+            val current = Settings.Secure.getString(
+                contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD
+            )
+            current != null && current.startsWith(IME_ID_PREFIX)
+        }.getOrDefault(false)
     }
 
     private companion object {
