@@ -237,10 +237,11 @@ class TestPunctuation(unittest.TestCase):
 
     def test_cn_punctuation_conversion(self):
         for src, dst in {",": "，", ".": "。", "?": "？", "!": "！", ";": "；",
-                         ":": "：", "(": "（", ")": "）", "<": "《", ">": "》"}.items():
+                         ":": "：", "(": "（", ")": "）", "<": "《", ">": "》",
+                         "\\": "、"}.items():
             self.assertEqual(self.state.process_key(src), ("commit", dst), src)
         self.assertEqual(self.client.commits, [])  # punctuation is not learned
-        self.assertTrue(self.state.left_context.endswith("》"))
+        self.assertTrue(self.state.left_context.endswith("、"))
 
     def test_smart_quotes_alternate(self):
         self.assertEqual(self.state.process_key('"'), ("commit", "“"))
@@ -256,10 +257,13 @@ class TestPunctuation(unittest.TestCase):
         for key in (",", ".", '"', "'"):
             self.assertEqual(self.state.process_key(key), ("pass",), key)
 
-    def test_punctuation_passes_while_composing(self):
-        compose(self.state, "ni")
-        self.assertEqual(self.state.process_key(","), ("pass",))
-        self.assertEqual(self.state.preedit, "ni")
+    def test_punctuation_commits_highlighted_while_composing(self):
+        self.client.candidates = ["你好", "泥好"]
+        compose(self.state, "nihao")
+        self.assertEqual(self.state.process_key(","), ("commit", "你好，"))
+        self.assertEqual(self.state.preedit, "")
+        self.assertEqual(self.client.commits, [("nihao", "你好")])
+        self.assertEqual(self.state.left_context, "你好，")
 
 
 class TestLeftContext(unittest.TestCase):
@@ -764,6 +768,55 @@ class TestVUModeInIME(unittest.TestCase):
         action = self.state.commit_candidate(0)
         self.assertEqual(action, ("commit", "😂"))
         self.assertEqual(self.client.commits, [])
+
+
+class TestPartialCommitAndPhraseCoining(unittest.TestCase):
+    def test_partial_commit_keeps_remaining_preedit_and_coins_phrase(self):
+        class DynamicClient:
+            def __init__(self):
+                self.queries = []
+                self.commits = []
+
+            def query_items(self, context, pinyin, top_k):
+                self.queries.append((context, pinyin))
+                if pinyin == "jiaonan":
+                    return [("较难", 0), ("交", 4), ("叫", 4)]
+                if pinyin == "nan":
+                    return [("难", 0), ("男", 0)]
+                return [(pinyin, 0)]
+
+            def commit(self, pinyin, text):
+                self.commits.append((pinyin, text))
+
+            def reset(self):
+                pass
+
+        client = DynamicClient()
+        state = IMEState(client)
+        compose(state, "jiaonan")
+        # Pick 2nd candidate "交" (consumed = 4), keeping "nan" in preedit.
+        act1 = state.process_key("2")
+        self.assertEqual(act1, ("commit_partial", "交"))
+        self.assertEqual(state.preedit, "nan")
+        self.assertEqual(state.left_context, "交")
+        self.assertEqual(client.queries[-1], ("交", "nan"))
+        self.assertEqual(state.candidates, ["难", "男"])
+
+        # Pick 2nd candidate "男" (full commit) -> learns ("nan", "男") AND coined ("jiaonan", "交男").
+        act2 = state.process_key("2")
+        self.assertEqual(act2, ("commit", "男"))
+        self.assertEqual(state.preedit, "")
+        self.assertEqual(state.left_context, "交男")
+        self.assertEqual(client.commits, [("nan", "男"), ("jiaonan", "交男")])
+
+    def test_uppercase_while_composing_commits_candidate_and_letter(self):
+        client = MockClient(["今天"])
+        state = IMEState(client)
+        compose(state, "jintian")
+        self.assertEqual(state.process_key("A", shift_held=True), ("commit", "今天A"))
+        self.assertEqual(state.preedit, "")
+        self.assertEqual(client.commits, [("jintian", "今天")])
+        self.assertEqual(state.process_key("I", shift_held=True), ("pass",))
 
 
 if __name__ == "__main__":

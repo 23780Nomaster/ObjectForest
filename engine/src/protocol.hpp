@@ -16,6 +16,7 @@ struct Candidate {
   double score = 0.0;
   std::string source;  // "user" | "neural" | "lexicon"
   bool finished = true;  // neural only: beam ended on EOG (false = hit token cap)
+  int consumed = 0;      // >0 when candidate only consumes a prefix of the input
 };
 
 // ---------------------------------------------------------------------------
@@ -164,12 +165,15 @@ inline std::string resp_query_ok(int64_t req_id, const std::vector<Candidate>& c
                                  double latency_ms) {
   std::vector<Json> cands;
   cands.reserve(candidates.size());
-  for (const auto& c : candidates)
-    cands.push_back(detail::jobj({
+  for (const auto& c : candidates) {
+    std::vector<std::pair<std::string, Json>> fields = {
         {"text", detail::jstr(c.text)},
         {"score", detail::jnum(c.score)},
         {"source", detail::jstr(c.source)},
-    }));
+    };
+    if (c.consumed > 0) fields.emplace_back("consumed", detail::jnum((double)c.consumed));
+    cands.push_back(detail::jobj(std::move(fields)));
+  }
   return json_dump(detail::jobj({
       {"req_id", detail::jnum((double)req_id)},
       {"candidates", detail::jarr(std::move(cands))},

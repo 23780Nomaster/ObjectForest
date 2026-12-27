@@ -20,8 +20,26 @@ private data class EmojiRow(
 )
 
 private val V_STARTER = listOf(
-    "✓", "×", "→", "★", "♥", "±", "°", "【", "】",
-    "①", "②", "③", "日期", "时间"
+    "，", "。", "？", "！", "、", "；", "：", "…", "—", "～",
+    "·", "“", "”", "‘", "’", "（", "）", "【", "】", "《",
+    "》", "〈", "〉", "「", "」", "『", "』", "〔", "〕", "〖",
+    "〗", "→", "←", "↑", "↓", "↔", "↕", "↖", "↗", "↘",
+    "↙", "↩", "↪", "⇒", "⇐", "⇔", "±", "×", "÷", "≠",
+    "≈", "≤", "≥", "∞", "√", "∑", "∏", "∫", "∮", "∂",
+    "∆", "∈", "⊂", "∪", "∩", "①", "②", "③", "④", "⑤",
+    "⑥", "⑦", "⑧", "⑨", "⑩", "⑪", "⑫", "⑬", "⑭", "⑮",
+    "⑯", "⑰", "⑱", "⑲", "⑳", "Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ",
+    "Ⅵ", "Ⅶ", "Ⅷ", "Ⅸ", "Ⅹ", "Ⅺ", "Ⅻ", "¥", "\$", "€",
+    "£", "¢", "℃", "℉", "°", "‰", "㎡", "㎞", "㎏", "㎝",
+    "㎜", "α", "β", "γ", "δ", "ε", "ζ", "η", "θ", "ι",
+    "κ", "λ", "μ", "ν", "ξ", "ο", "ρ", "σ", "τ", "υ",
+    "φ", "χ", "ψ", "ω", "Α", "Β", "Γ", "Δ", "Ε", "Ζ",
+    "Η", "Θ", "Ι", "Κ", "Λ", "Μ", "Ν", "Ξ", "Ο", "Π",
+    "Ρ", "Σ", "Τ", "Υ", "Φ", "Χ", "Ψ", "Ω", "★", "☆",
+    "◆", "◇", "■", "□", "●", "○", "◎", "▲", "△", "▼",
+    "▽", "◀", "▶", "⌘", "⌥", "⌃", "⇧", "©", "®", "™",
+    "§", "¶", "†", "‡", "✓", "✔", "✗", "✘", "☑", "☒",
+    "⚠", "♻", "⚡", "♥", "日期", "时间"
 )
 
 private val TOP_EMOJIS = listOf(
@@ -38,55 +56,88 @@ private val CN_UPPER_UNITS = arrayOf("", "拾", "佰", "仟")
 private val SYMBOL_GROUPS = listOf(
     SymbolGroup(
         listOf("duihao", "duigou"), listOf("dh"),
-        listOf("对号", "对勾", "勾号", "正确"), codePoints("✓✔√☑")
+        listOf("对号", "对勾", "勾号", "正确"), codePoints("✓✔√☑✅")
     ),
     SymbolGroup(
         listOf("cuohao"), listOf("ch"),
-        listOf("错号", "叉号", "错误"), codePoints("×✗✘☒")
+        listOf("错号", "叉号", "错误"), codePoints("×✗✘☒❌❎✖")
     ),
     SymbolGroup(
         listOf("jiantou"), listOf("jt"),
-        listOf("箭头", "方向"), codePoints("→←↑↓↔⇒⇐⇔↗↘↙↖")
+        listOf("箭头", "方向", "指向"), codePoints("→←↑↓↔↕↖↗↘↙↩↪↺↻↵⇐⇑⇒⇓⇔⇕⇖⇗⇘⇙⇦⇧⇨⇩⟵⟶⟷⟸⟹⟺➔➜➝➞➟➠➡⬅⬆⬇➤➥➦➧➨➩➪➫➬➭➮➯➱⤴⤵⤶⤷")
     ),
     SymbolGroup(
         listOf("xing", "xingxing"), listOf("xx"),
-        listOf("星星", "星"), codePoints("★☆✦✧⭐")
+        listOf("星星", "星", "五角星"), codePoints("★☆✦✧✩✪✫✬✭✮✯✰⭐🌟✴✳❇")
     ),
     SymbolGroup(
-        listOf("xin", "aixin"), listOf("ax"),
-        listOf("爱心", "心", "红心"), codePoints("♥❤♡💕")
+        listOf("xin", "aixin", "hongxin"), listOf("ax"),
+        listOf("爱心", "心", "红心"), codePoints("♥❤♡💕💖💗💙💚💛💜🧡🤍🖤🤎💔💓💞💟❣")
     ),
     SymbolGroup(
-        listOf("shu", "shuxue"), listOf("sx"),
-        listOf("数学", "运算"), codePoints("±×÷≠≈≤≥∞√∑∫π")
+        listOf("shu", "shuxue", "shuxuefuhao"), listOf("sx"),
+        listOf("数学", "运算", "数学符号"),
+        codePoints(
+            "±×÷≠≈≤≥∞√∑∏∫∮∂∆∇∈∉∋⊂⊃⊄⊆⊇∪∩∧∨¬∀∃∄∅∝∴∵∠⊥∥≌≅≡∽∼≃≪≫≮≯⊕" +
+            "⊗⊙½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞′″‴⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ₀₁₂₃₄₅₆₇₈₉₊₋₌₍" +
+            "₎"
+        )
     ),
     SymbolGroup(
-        listOf("wen", "wendu"), listOf("wd"),
+        listOf("wen", "wendu", "baifendu"), listOf("wd"),
         listOf("温度", "度", "百分号"), codePoints("°℃℉‰%§※")
     ),
     SymbolGroup(
-        listOf("kuohao"), listOf("kh"),
-        listOf("括号"), codePoints("【】《》「」『』〔〕〈〉")
+        listOf("kuohao", "yinhao", "guahao"), listOf("kh", "yh"),
+        listOf("括号", "引号", "括号引号"), codePoints("（）[]【】《》〈〉「」『』〔〕〖〗〘〙〚〛(){}<>“”‘’＂＇‹›«»„‟‚‛〝〞〟")
     ),
     SymbolGroup(
-        listOf("xuhao"), listOf("xh"),
-        listOf("序号", "编号"), codePoints("①②③④⑤⑥⑦⑧⑨⑩")
+        listOf("xuhao", "quanhao", "bianhao"), listOf("xh"),
+        listOf("序号", "编号", "圈号", "序号圈号"),
+        codePoints(
+            "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳⓪㉑㉒㉓㉔㉕㉖㉗㉘㉙㉚㉛㉜㉝㉞㉟ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅪⅫⅰⅱ" +
+            "ⅲⅳⅴⅵⅶⅷⅸⅹⅺⅻ⒈⒉⒊⒋⒌⒍⒎⒏⒐⒑⒒⒓⒔⒕⒖⒗⒘⒙⒚⒛⑴⑵⑶⑷⑸⑹⑺⑻⑼⑽⑾⑿⒀⒁⒂⒃⒄⒅⒆⒇" +
+            "❶❷❸❹❺❻❼❽❾❿⓫⓬⓭⓮⓯⓰⓱⓲⓳⓴㈠㈡㈢㈣㈤㈥㈦㈧㈨㈩"
+        )
     ),
     SymbolGroup(
-        listOf("yinyue"), listOf("yy"),
-        listOf("音乐", "音符"), codePoints("♩♪♫♬")
+        listOf("huobi", "danwei", "huobidanwei", "qian"), listOf("hb", "dw"),
+        listOf("货币", "单位", "货币单位", "钱", "货币符号"),
+        codePoints("¥￥\$€£¢₩₽₹₺₪₫₴₦₱₡₲₵₸₭₮฿৳¤℃℉°‰％%㎡㎢㎥㎞㎝㎜㎛㎏㎎㎖㎘㎕㎤㎟㎠㎧㎩㎫㎳㎷㎸㎼㎾㎿㏀㏁㏄ℓ")
     ),
     SymbolGroup(
-        listOf("sanjiao"), listOf("sj"),
-        listOf("三角", "三角形"), codePoints("△▲▽▼")
+        listOf("xila", "xilazimu"), listOf("xl"),
+        listOf("希腊", "希腊字母", "字母"), codePoints("αβγδεζηθικλμνξοπρστυφχψωςϑϒϓϔϕϖΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩ")
     ),
     SymbolGroup(
-        listOf("fangkuai"), listOf("fk"),
-        listOf("方块", "方框"), codePoints("□■◆◇○●◎")
+        listOf("tuxing", "jihe", "xingzhuang", "jihexingzhuang"), listOf("tx", "jh", "xz"),
+        listOf("几何", "图形", "形状", "几何图形"),
+        codePoints("★☆✦✧✩✪✫✬✭✮✯✰◆◇◈◉●○◎◐◑◒◓◔◕◖◗◘◙■□▪▫▬▭▮▯▰▱▲△▼▽◀◁▶▷◄►◢◣◤◥◊⬛⬜⬤⬥⭕")
     ),
     SymbolGroup(
-        listOf("dian"), listOf("d"),
-        listOf("点", "圆点"), codePoints("·•…※")
+        listOf("teshu", "fuhao", "teshufuhao"), listOf("ts", "fh"),
+        listOf("特殊", "特殊符号", "符号", "标记"),
+        codePoints("⌘⌥⌃⇧⌫⌦⏎␣⎋©®™℠§¶†‡•‣◦⁂※⁎✓✔✕✖✗✘☐☑☒⚠☀☁☂☃☄♠♣♥♦♨♻☮☯♀♂⚡☕⚙⚖⚓⚔✉✏✒✂☎☏⌂⌛⌚⏰⏳⏩⏪⏫⏬⏸⏹⏺")
+    ),
+    SymbolGroup(
+        listOf("yinyue", "yinpu", "yinfu"), listOf("yy"),
+        listOf("音乐", "音符", "乐谱"), codePoints("♩♪♫♬♭♯♮🎵🎶🎼🎹🎸🥁🎺🎻")
+    ),
+    SymbolGroup(
+        listOf("sanjiao", "sanjiaoxing"), listOf("sj"),
+        listOf("三角", "三角形"), codePoints("△▲▽▼⊿◢◣◤◥")
+    ),
+    SymbolGroup(
+        listOf("fangkuai", "fangkuang"), listOf("fk"),
+        listOf("方块", "方框", "方形"), codePoints("□■◆◇○●◎◈◉◊▪▫▬▭▮▯▰▱⬛⬜⬤⬥")
+    ),
+    SymbolGroup(
+        listOf("dian", "yuandian"), listOf("d"),
+        listOf("点", "圆点", "省略号"), codePoints("·•…‥※◦‣⁂⁎∙⋅⏺")
+    ),
+    SymbolGroup(
+        listOf("biaodian", "zhongwenbiaodian"), listOf("bd"),
+        listOf("标点", "中文标点", "标点符号"), codePoints("，。？！、；：…—–～·“”‘’（）【】《》〈〉「」『』〔〕〖〗〘〙〚〛〃々〇｡｢｣､．﹏﹉﹊")
     )
 )
 
@@ -237,7 +288,7 @@ private fun symbolCandidates(body: String): List<String> {
     val out = ArrayList<String>()
     for (group in exact) out.addAll(group)
     for (group in prefix) out.addAll(group)
-    return dedup(out)
+    return dedup(out, limit = 300)
 }
 
 /** Local candidate source for v (symbols/numbers/date-time) and u (emoji) modes. */

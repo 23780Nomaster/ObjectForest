@@ -87,12 +87,96 @@
             android:gravity="top|start"
             android:hint="@string/test_hint"
             android:inputType="textMultiLine"
-            android:minHeight="110dp"
+            android:minHeight="96dp"
             android:background="@drawable/panel_background"
             android:padding="14dp"
             android:textColor="@color/text_primary"
             android:textColorHint="@color/text_muted"
             android:textSize="17sp" />
+
+        <TextView
+            style="@style/Widget.ObjectForest.Section"
+            android:text="外观与布局定制" />
+
+        <LinearLayout
+            android:id="@+id/previewContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="8dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:layout_marginBottom="6dp"
+            android:text="预设模板（点选即生效）"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:overScrollMode="never"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/presetBar"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <LinearLayout
+            android:id="@+id/configContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:background="@drawable/panel_background"
+            android:orientation="vertical"
+            android:padding="14dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/btnExportJson"
+                style="@style/Widget.ObjectForest.Button"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="6dp"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp"
+                android:textSize="13sp"
+                android:background="@drawable/btn_secondary_background"
+                android:text="导出 JSON" />
+
+            <TextView
+                android:id="@+id/btnImportJson"
+                style="@style/Widget.ObjectForest.Button"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_marginEnd="6dp"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp"
+                android:textSize="13sp"
+                android:background="@drawable/btn_secondary_background"
+                android:text="导入 JSON" />
+
+            <TextView
+                android:id="@+id/btnResetConfig"
+                style="@style/Widget.ObjectForest.Button"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:paddingTop="10dp"
+                android:paddingBottom="10dp"
+                android:textSize="13sp"
+                android:background="@drawable/btn_secondary_background"
+                android:text="恢复默认" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="match_parent"

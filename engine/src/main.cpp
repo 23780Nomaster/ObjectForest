@@ -47,14 +47,6 @@ bool write_all(int fd, const std::string& s) {
   return true;
 }
 
-bool is_pure_alnum(const std::string& s) {
-  if (s.empty()) return false;
-  for (unsigned char c : s)
-    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')))
-      return false;
-  return true;
-}
-
 size_t utf8_len(const std::string& s) {
   size_t count = 0;
   for (unsigned char c : s)
@@ -62,10 +54,24 @@ size_t utf8_len(const std::string& s) {
   return count;
 }
 
-// Hybrid fusion: user (4.0) > neural/lexicon consensus (3.0) > exact lexicon
-// (2.0) > non-consensus neural (1.5, max 5) > other lexicon (0.0). Positive
-// count/freq scores normalize by their group max; neural avg log-probs use
-// exp(score - max_logp) so ranking is preserved in (0,1].
+bool is_pure_pinyin_input(const std::string& s) {
+  if (s.empty()) return false;
+  for (unsigned char c : s)
+    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '\''))
+      return false;
+  return true;
+}
+
+// Mature 9-tier hybrid fusion:
+//   1. user_exact       (4.5) - exact learned user word
+//   2. user_fuzzy       (3.6) - learned user word via prefix ("zhengtis"->"整体上") or Jianpin ("zts")
+//   3. neural_consensus (3.0) - neural output verified in lexicon/composed/jianpin pool
+//   4. lex_exact        (2.2) - exact lexicon + full Viterbi composed sentence
+//   5. lex_short_prefix (1.8 when exact empty, else 0.7) - mid-syllable top completions ("整体上")
+//   6. lex_jianpin      (1.6 when exact+prefix empty, else 1.1) - pure initials ("nh"->"你好")
+//   7. neural_other     (1.2, max 3) - length-guarded unverified neural candidates
+//   8. lex_partial      (1.0) - progressive leading-syllable fallback ("jiaonan"->"交","叫", consumed=4)
+//   9. lex_tail_prefix  (0.0) - longer tail prefix completions
 std::vector<of::Candidate> fuse(Daemon& d, const of::QueryReq& q) {
   auto norm_positive = [](std::vector<of::Candidate> v, double prio) {
     double m = 0.0;
@@ -79,6 +85,8 @@ std::vector<of::Candidate> fuse(Daemon& d, const of::QueryReq& q) {
       bool seen = false;
       for (auto& m : merged)
         if (m.text == c.text) {
+          // Preserve full-input consumption (consumed == 0) over partial fallback if already seen,
+          // and keep higher score.
           if (c.score > m.score) m = std::move(c);
           seen = true;
           break;
@@ -86,22 +94,83 @@ std::vector<of::Candidate> fuse(Daemon& d, const of::QueryReq& q) {
       if (!seen) merged.push_back(std::move(c));
     }
   };
-
-  add(norm_positive(d.user_dict.query(q.pinyin, q.top_k), 4.0));
-
-  auto lexicon = d.lexicon.lookup(q.pinyin, q.top_k);
-  auto exact = d.lexicon.lookup_exact(q.pinyin, q.top_k);
   auto has_text = [](const std::vector<of::Candidate>& v, const std::string& text) {
     for (const auto& c : v)
       if (c.text == text) return true;
     return false;
   };
 
+  std::vector<of::Candidate> user_exact, user_fuzzy;
+  d.user_dict.query_smart(q.pinyin, q.top_k, &user_exact, &user_fuzzy);
+  add(norm_positive(std::move(user_exact), 4.5));
+  add(norm_positive(std::move(user_fuzzy), 3.6));
+
+  auto exact = d.lexicon.lookup_exact(q.pinyin, q.top_k);
+  auto prefix = d.lexicon.lookup_prefix(q.pinyin, q.top_k);
+  std::string clean_py;
+  clean_py.reserve(q.pinyin.size());
+  bool all_lower = !q.pinyin.empty();
+  int apostrophe_segs = 1;
+  bool prev_apos = true;
+  for (unsigned char c : q.pinyin) {
+    if (c == '\'') {
+      prev_apos = true;
+      continue;
+    }
+    if (c >= 'a' && c <= 'z') {
+      if (!clean_py.empty() && prev_apos) ++apostrophe_segs;
+      prev_apos = false;
+      clean_py += (char)c;
+    } else {
+      all_lower = false;
+    }
+  }
+  const bool has_apostrophe = (apostrophe_segs >= 2);
+  const int clean_full_syls = all_lower ? d.lexicon.count_syllables(clean_py) : 0;
+
+  std::vector<of::Candidate> composed_vec;
+  if (all_lower && !has_apostrophe && clean_py.size() >= 4) {
+    of::Candidate comp;
+    if (d.lexicon.compose(clean_py, &comp) && !has_text(exact, comp.text)) {
+      composed_vec.push_back(std::move(comp));
+    }
+  }
+
+  // Only invoke Jianpin when input is NOT already a valid full Quanpin / apostrophe segmentation.
+  // Prevents "jiaonan" (full Quanpin) from injecting "jn" hits ("今年","就能") ahead of "交","叫",
+  // and prevents "xi'an" from injecting "x" hits ("先","现在").
+  const bool allow_jianpin =
+      all_lower && !has_apostrophe && clean_full_syls == 0 && clean_py.size() >= 2 &&
+      clean_py.size() <= 12;
+  std::vector<of::Candidate> jianpin;
+  if (allow_jianpin) {
+    jianpin = d.lexicon.lookup_jianpin(clean_py, std::min(q.top_k, 15));
+  }
+
+  const int n_syl = d.lexicon.approx_syllables(q.pinyin);
+
+  // On a single-syllable query with exact hits (e.g. "yi", "jiao"), keep all exact
+  // homophones ahead of prefix completions and skip redundant partial-prefix lookup.
+  auto partial = (n_syl == 1 && !exact.empty())
+                     ? std::vector<of::Candidate>{}
+                     : d.lexicon.lookup_partial_prefixes(q.pinyin, std::min(q.top_k, 25));
+  for (size_t i = 0; i < partial.size(); ++i) {
+    partial[i].score = 1.0 + (double)(partial.size() - i) / (double)(partial.size() + 1);
+  }
+
+  // Pool of dictionary-verified full-word candidates for neural consensus check.
+  std::vector<of::Candidate> verified_pool;
+  verified_pool.reserve(exact.size() + composed_vec.size() + prefix.size() + jianpin.size());
+  for (const auto& c : exact) verified_pool.push_back(c);
+  for (const auto& c : composed_vec) verified_pool.push_back(c);
+  for (const auto& c : prefix) verified_pool.push_back(c);
+  for (const auto& c : jianpin) verified_pool.push_back(c);
+
   // Cap neural top_k at 8: keeps beam cost flat when the frontend asks for 50.
-  auto neural = d.engine.query(q.context, q.pinyin, std::min(q.top_k, 8));
-  const bool pinyin_clean = is_pure_alnum(q.pinyin);
-  // Syllable length-sanity guard: skip when pinyin is not clean Quanpin (n_syl == 0).
-  const int n_syl = d.lexicon.count_syllables(q.pinyin);
+  const std::string& neural_in = clean_py.empty() ? q.pinyin : clean_py;
+  auto neural = d.engine.query(q.context, neural_in, std::min(q.top_k, 8));
+  const bool pinyin_clean = is_pure_pinyin_input(q.pinyin);
+  const size_t min_chars = has_apostrophe ? (size_t)apostrophe_segs : 1;
   const size_t max_chars =
       n_syl > 0 ? (size_t)((!exact.empty() && n_syl <= 3) ? n_syl : n_syl + 1) : 0;
   std::vector<of::Candidate> neural_ok;
@@ -109,38 +178,58 @@ std::vector<of::Candidate> fuse(Daemon& d, const of::QueryReq& q) {
   for (auto& c : neural) {
     if (!c.finished || of::has_repetition_loop(c.text)) continue;
     if (pinyin_clean && of::has_unexpected_punct(c.text)) continue;
-    if (n_syl > 0 && utf8_len(c.text) > max_chars) continue;
+    const size_t clen = utf8_len(c.text);
+    if (clen < min_chars) continue;
+    if (n_syl > 0 && clen > max_chars) continue;
     neural_ok.push_back(std::move(c));
   }
   double max_logp = -1e300;
   for (const auto& c : neural_ok) max_logp = std::max(max_logp, c.score);
 
+  std::vector<of::Candidate> exact_plus_comp = std::move(exact);
+  for (auto& c : composed_vec) exact_plus_comp.push_back(std::move(c));
+
+  std::vector<of::Candidate> short_prefix, tail_prefix;
+  const size_t short_char_cap = n_syl > 0 ? (size_t)(n_syl + 1) : 4;
+  for (auto& c : prefix) {
+    if (short_prefix.size() < 6 && utf8_len(c.text) <= short_char_cap)
+      short_prefix.push_back(std::move(c));
+    else if (tail_prefix.size() < 10)
+      tail_prefix.push_back(std::move(c));
+  }
+
+  const bool mid_syllable = exact_plus_comp.empty();
+  const bool pure_jianpin_no_ctx =
+      mid_syllable && short_prefix.empty() && allow_jianpin && q.context.empty();
+  // Without surrounding context, pure Jianpin ("nh") trusts lexicon frequency ("你好" > "拟合");
+  // WITH surrounding context ("模型过" + "nh"), neural_consensus promotes contextual "拟合" to #1.
+  const double consensus_base = pure_jianpin_no_ctx ? 1.5 : 3.0;
+
   std::vector<of::Candidate> neural_consensus, neural_other;
   for (auto& c : neural_ok) {
     const double rel = std::exp(c.score - max_logp);
-    if (has_text(lexicon, c.text)) {
-      c.score = 3.0 + rel;
+    if (has_text(verified_pool, c.text)) {
+      c.score = consensus_base + 0.4 * rel;
       c.source = "neural";
       neural_consensus.push_back(std::move(c));
-    } else if (neural_other.size() < 5) {
-      c.score = 1.5 + rel;
+    } else if (!has_apostrophe && !pure_jianpin_no_ctx && neural_other.size() < 3) {
+      c.score = 1.15 + 0.3 * rel;
       c.source = "neural";
       neural_other.push_back(std::move(c));
     }
   }
 
-  std::vector<of::Candidate> lex_exact, lex_other;
-  for (auto& c : lexicon) {
-    if (has_text(exact, c.text))
-      lex_exact.push_back(std::move(c));
-    else
-      lex_other.push_back(std::move(c));
-  }
+  const double short_pref_prio = mid_syllable ? 1.8 : 0.7;
+  const double jp_prio = (mid_syllable && short_prefix.empty()) ? 2.0 : 1.1;
 
   add(std::move(neural_consensus));
-  add(norm_positive(std::move(lex_exact), 2.0));
+  add(norm_positive(std::move(exact_plus_comp), 2.2));
+  if (mid_syllable) add(norm_positive(std::move(short_prefix), short_pref_prio));
+  add(norm_positive(std::move(jianpin), jp_prio));
+  add(std::move(partial));
   add(std::move(neural_other));
-  add(norm_positive(std::move(lex_other), 0.0));
+  if (!mid_syllable) add(norm_positive(std::move(short_prefix), short_pref_prio));
+  add(norm_positive(std::move(tail_prefix), 0.0));
 
   std::sort(merged.begin(), merged.end(),
             [](const of::Candidate& a, const of::Candidate& b) { return a.score > b.score; });
@@ -160,7 +249,7 @@ std::string handle_request(Daemon& d, const std::string& line) {
       return of::resp_ok();
     case of::Op::Commit: {
       std::string err;
-      if (!d.user_dict.record_commit(req.commit.pinyin, req.commit.text, &err))
+      if (!d.user_dict.record_commit(req.commit.pinyin, req.commit.text, &err, &d.lexicon))
         return of::resp_error(err);
       return of::resp_ok();
     }

@@ -42,6 +42,28 @@ class Lexicon {
   // syllables (lowercase alpha only), else 0.
   int count_syllables(const std::string& pinyin) const;
 
+  // Approximate syllable count handling apostrophes ("xi'an" -> 2) and trailing
+  // incomplete syllable prefixes ("zhengtis" -> 3). Returns 0 if unparseable.
+  int approx_syllables(const std::string& pinyin) const;
+
+  // Progressive leading-syllable fallback candidates (e.g. "jiaonan" -> "交","叫",...
+  // with Candidate::consumed = 4) for character-by-character selection.
+  std::vector<Candidate> lookup_partial_prefixes(const std::string& pinyin, int top_k) const;
+
+  // Progressive leading-digit T9 fallback candidates (e.g. "5426626" -> "交","叫",...
+  // with Candidate::consumed = 4).
+  std::vector<Candidate> lookup_t9_partial_prefixes(const std::string& digits, int top_k) const;
+
+  // Full multi-word Viterbi composition wrapper (returns true if composed).
+  bool compose(const std::string& pinyin, Candidate* out) const {
+    return compose_sentence(pinyin, out);
+  }
+
+  // Resolves T9 digits, incomplete prefix, or Jianpin + committed `word` to its
+  // canonical Quanpin in the lexicon when uniquely/best matched; otherwise returns
+  // stripped lowercase alpha input (or empty string if `input` is raw T9 digits).
+  std::string canonical_pinyin_for(const std::string& input, const std::string& word) const;
+
  private:
   struct Entry {
     std::string_view pinyin;
@@ -71,14 +93,35 @@ class UserDict {
   UserDict& operator=(const UserDict&) = delete;
 
   bool open(std::string* err = nullptr);
-  bool record_commit(const std::string& pinyin, const std::string& word, std::string* err = nullptr);
+  bool record_commit(const std::string& pinyin, const std::string& word,
+                     std::string* err = nullptr, const Lexicon* lex = nullptr);
   std::vector<Candidate> query(const std::string& pinyin, int top_k) const;
+
+  // Multi-mode user habit lookup: splits exact matches from prefix / Jianpin matches.
+  void query_smart(const std::string& input, int top_k, std::vector<Candidate>* exact_out,
+                   std::vector<Candidate>* fuzzy_out) const;
+
+  // T9 user habit lookup: splits exact T9 digit matches from prefix T9 digit matches.
+  void query_t9(const std::string& digits, int top_k, std::vector<Candidate>* exact_out,
+                std::vector<Candidate>* prefix_out) const;
+
+  // Adjust recency decay half-life (days) and minimum commit count before promotion.
+  void set_memory_policy(double half_life_days, int min_count);
+  double half_life_days() const { return half_life_days_; }
+  int min_count() const { return min_count_; }
+
+  // Explicitly pin/boost a word (immune to decay & min_count) or forget a word completely.
+  bool pin_word(const std::string& pinyin, const std::string& word, bool pinned,
+                std::string* err = nullptr, const Lexicon* lex = nullptr);
+  bool forget_word(const std::string& word, std::string* err = nullptr);
 
   const std::string& path() const { return path_; }
 
  private:
   std::string path_;
   sqlite3* db_ = nullptr;
+  double half_life_days_ = 30.0;
+  int min_count_ = 1;
 };
 
 // True when `text` contains 4+ identical consecutive Unicode codepoints, or

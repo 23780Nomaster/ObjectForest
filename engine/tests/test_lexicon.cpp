@@ -454,6 +454,101 @@ static void test_userdict() {
   std::filesystem::remove(path);
 }
 
+static void test_mature_ime_features() {
+  static const char* kTsv =
+      "xi\t西\t500\n"
+      "an\t安\t300\n"
+      "xian\t先\t1000\n"
+      "xian\t西安\t200\n"
+      "jiao\t交\t600\n"
+      "jiao\t叫\t550\n"
+      "nan\t难\t400\n"
+      "nan\t男\t350\n"
+      "jiaonan\t较难\t120\n"
+      "jiaonangxilie\t胶囊系列\t90\n"
+      "zhengtishang\t整体上\t28035\n"
+      "zhenhuishi\t真会是\t100\n";
+  std::string tsv_path =
+      (std::filesystem::temp_directory_path() / "of_test_mature.tsv").string();
+  {
+    std::ofstream f(tsv_path, std::ios::binary);
+    f.write(kTsv, (std::streamsize)std::strlen(kTsv));
+  }
+  Lexicon lx;
+  std::string err;
+  check(lx.load(tsv_path, &err), "mature lexicon load: " + err);
+
+  // 1) approx_syllables handles trailing incomplete consonant, apostrophes, and Jianpin.
+  check(lx.approx_syllables("zhengtis") == 3, "approx_syllables zhengtis == 3");
+  check(lx.approx_syllables("xi'an") == 2, "approx_syllables xi'an == 2");
+  check(lx.approx_syllables("zts") == 3, "approx_syllables zts == 3");
+
+  // 2) Apostrophe separator filters out 1-char "先" and returns "西安".
+  auto xian_ap = lx.lookup_exact("xi'an", 5);
+  check(xian_ap.size() == 1 && xian_ap[0].text == "西安", "xi'an -> 西安 (not 先)");
+
+  // 3) Progressive leading-syllable fallback on "jiaonan" returns "交","叫" with consumed=4.
+  auto partial = lx.lookup_partial_prefixes("jiaonan", 10);
+  check(partial.size() >= 2 && partial[0].text == "交" && partial[0].consumed == 4 &&
+            partial[1].text == "叫" && partial[1].consumed == 4,
+        "partial prefixes jiaonan -> 交(4), 叫(4)");
+  auto partial_ap = lx.lookup_partial_prefixes("jiao'nan", 10);
+  check(!partial_ap.empty() && partial_ap[0].text == "交" && partial_ap[0].consumed == 5,
+        "partial prefixes jiao'nan consumes apostrophe (5)");
+
+  // 4) T9 partial prefix fallback on "5426626" ("jiaonan").
+  auto t9_part = lx.lookup_t9_partial_prefixes("5426626", 10);
+  check(!t9_part.empty() && t9_part[0].text == "交" && t9_part[0].consumed == 4,
+        "t9 partial prefixes 5426626 -> 交(4)");
+
+  // 5) Cross-mode UserDict learning: commit via T9 digits "943648474264" -> "整体上",
+  // then query via 26-key prefix "zhengtis", Jianpin "zts", and T9 prefix "94364847".
+  std::string db_path = temp_db_path() + ".mature";
+  std::filesystem::remove(db_path);
+  {
+    UserDict ud(db_path);
+    check(ud.open(&err), "mature userdict open: " + err);
+    check(ud.record_commit("943648474264", "整体上", &err, &lx), "t9 commit 整体上 x1");
+    check(ud.record_commit("zhengtis", "整体上", &err, &lx), "prefix commit 整体上 x2");
+    check(ud.record_commit("zts", "整体上", &err, &lx), "jp commit 整体上 x3");
+
+    auto ex_py = ud.query("zhengtishang", 5);
+    check(ex_py.size() == 1 && ex_py[0].text == "整体上" && std::fabs(ex_py[0].score - 3.0) < 0.1,
+          "all 3 commits merged into canonical zhengtishang");
+
+    std::vector<Candidate> u_ex, u_fz;
+    ud.query_smart("zhengtis", 5, &u_ex, &u_fz);
+    check(u_ex.empty() && !u_fz.empty() && u_fz[0].text == "整体上",
+          "query_smart prefix zhengtis -> 整体上");
+
+    ud.query_smart("zts", 5, &u_ex, &u_fz);
+    check(!u_fz.empty() && u_fz[0].text == "整体上", "query_smart jianpin zts -> 整体上");
+
+    std::vector<Candidate> t9_ex, t9_pre;
+    ud.query_t9("94364847", 5, &t9_ex, &t9_pre);
+    check(!t9_pre.empty() && t9_pre[0].text == "整体上", "query_t9 prefix 94364847 -> 整体上");
+  }
+
+  // 6) Protocol serialization includes `consumed` only when > 0.
+  {
+    std::vector<Candidate> cs = {{"较难", 2.5, "lexicon", true, 0},
+                                 {"交", 1.2, "lexicon", true, 4}};
+    std::string s = resp_query_ok(9, cs, 0.5);
+    Json j;
+    check(json_parse(s, &j, &err), "consumed resp parse");
+    const Json* arr = j.find("candidates");
+    check(arr && arr->arr.size() == 2, "consumed resp count");
+    if (arr && arr->arr.size() == 2) {
+      check(arr->arr[0].find("consumed") == nullptr, "consumed=0 omitted");
+      check(arr->arr[1].find("consumed") && arr->arr[1].find("consumed")->number == 4,
+            "consumed=4 serialized");
+    }
+  }
+
+  std::filesystem::remove(db_path);
+  std::filesystem::remove(tsv_path);
+}
+
 int main() {
   test_protocol_parse();
   test_protocol_serialize();
@@ -464,6 +559,7 @@ int main() {
   test_count_syllables();
   test_unexpected_punct();
   test_userdict();
+  test_mature_ime_features();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }

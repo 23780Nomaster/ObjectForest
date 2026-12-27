@@ -126,14 +126,6 @@ jstring utf8_to_jstring(JNIEnv* env, const std::string& s) {
 // ---------------------------------------------------------------------------
 // Fusion pipeline (kept in sync with engine/src/main.cpp fuse()).
 // ---------------------------------------------------------------------------
-bool is_pure_alnum(const std::string& s) {
-  if (s.empty()) return false;
-  for (unsigned char c : s)
-    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')))
-      return false;
-  return true;
-}
-
 size_t utf8_len(const std::string& s) {
   size_t count = 0;
   for (unsigned char c : s)
@@ -141,14 +133,37 @@ size_t utf8_len(const std::string& s) {
   return count;
 }
 
+bool is_pure_pinyin_input(const std::string& s) {
+  if (s.empty()) return false;
+  for (unsigned char c : s)
+    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '\''))
+      return false;
+  return true;
+}
+
+std::vector<Candidate> norm_positive(std::vector<Candidate> v, double prio) {
+  double m = 0.0;
+  for (const auto& c : v) m = std::max(m, c.score);
+  for (auto& c : v) c.score = (m > 0.0 ? c.score / m : 0.0) + prio;
+  return v;
+}
+
+of::Json candidate_to_json(const Candidate& c) {
+  std::vector<std::pair<std::string, of::Json>> fields = {
+      {"text", of::detail::jstr(c.text)},
+      {"score", of::detail::jnum(c.score)},
+      {"source", of::detail::jstr(c.source)},
+  };
+  if (c.consumed > 0) fields.emplace_back("consumed", of::detail::jnum((double)c.consumed));
+  return of::detail::jobj(std::move(fields));
+}
+
+// Mature 9-tier hybrid fusion for 26-key & manually-selected T9 pinyin:
+//   user_exact (4.5) > user_fuzzy (3.6) > neural_consensus (3.0) > lex_exact+composed (2.2) >
+//   mid-syllable short_prefix (1.8) > lex_jianpin (1.6/1.1) > length-guarded neural_other (1.2) >
+//   progressive partial-syllable fallback (1.0, consumed>0) > tail_prefix (0.0).
 std::vector<Candidate> fuse(Bridge& b, const std::string& context, const std::string& pinyin,
                             int top_k) {
-  auto norm_positive = [](std::vector<Candidate> v, double prio) {
-    double m = 0.0;
-    for (const auto& c : v) m = std::max(m, c.score);
-    for (auto& c : v) c.score = (m > 0.0 ? c.score / m : 0.0) + prio;
-    return v;
-  };
   std::vector<Candidate> merged;
   auto add = [&merged](std::vector<Candidate>&& v) {
     for (auto& c : v) {
@@ -162,22 +177,78 @@ std::vector<Candidate> fuse(Bridge& b, const std::string& context, const std::st
       if (!seen) merged.push_back(std::move(c));
     }
   };
-
-  if (b.user_dict) add(norm_positive(b.user_dict->query(pinyin, top_k), 4.0));
-
-  auto lexicon = b.lexicon.lookup(pinyin, top_k);
-  auto exact = b.lexicon.lookup_exact(pinyin, top_k);
   auto has_text = [](const std::vector<Candidate>& v, const std::string& text) {
     for (const auto& c : v)
       if (c.text == text) return true;
     return false;
   };
 
-  // Cap neural top_k at 8: keeps beam cost flat when the frontend asks for 50.
-  auto neural = b.engine.query(context, pinyin, std::min(top_k, 8));
-  const bool pinyin_clean = is_pure_alnum(pinyin);
-  // Syllable length-sanity guard: skip when pinyin is not clean Quanpin (n_syl == 0).
-  const int n_syl = b.lexicon.count_syllables(pinyin);
+  if (b.user_dict) {
+    std::vector<Candidate> u_ex, u_fz;
+    b.user_dict->query_smart(pinyin, top_k, &u_ex, &u_fz);
+    add(norm_positive(std::move(u_ex), 4.5));
+    add(norm_positive(std::move(u_fz), 3.6));
+  }
+
+  auto exact = b.lexicon.lookup_exact(pinyin, top_k);
+  auto prefix = b.lexicon.lookup_prefix(pinyin, top_k);
+  std::string clean_py;
+  clean_py.reserve(pinyin.size());
+  bool all_lower = !pinyin.empty();
+  int apostrophe_segs = 1;
+  bool prev_apos = true;
+  for (unsigned char c : pinyin) {
+    if (c == '\'') {
+      prev_apos = true;
+      continue;
+    }
+    if (c >= 'a' && c <= 'z') {
+      if (!clean_py.empty() && prev_apos) ++apostrophe_segs;
+      prev_apos = false;
+      clean_py += (char)c;
+    } else {
+      all_lower = false;
+    }
+  }
+  const bool has_apostrophe = (apostrophe_segs >= 2);
+  const int clean_full_syls = all_lower ? b.lexicon.count_syllables(clean_py) : 0;
+
+  std::vector<Candidate> composed_vec;
+  if (all_lower && !has_apostrophe && clean_py.size() >= 4) {
+    Candidate comp;
+    if (b.lexicon.compose(clean_py, &comp) && !has_text(exact, comp.text)) {
+      composed_vec.push_back(std::move(comp));
+    }
+  }
+
+  const bool allow_jianpin =
+      all_lower && !has_apostrophe && clean_full_syls == 0 && clean_py.size() >= 2 &&
+      clean_py.size() <= 12;
+  std::vector<Candidate> jianpin;
+  if (allow_jianpin) {
+    jianpin = b.lexicon.lookup_jianpin(clean_py, std::min(top_k, 15));
+  }
+
+  const int n_syl = b.lexicon.approx_syllables(pinyin);
+  auto partial = (n_syl == 1 && !exact.empty())
+                     ? std::vector<Candidate>{}
+                     : b.lexicon.lookup_partial_prefixes(pinyin, std::min(top_k, 25));
+  for (size_t i = 0; i < partial.size(); ++i) {
+    partial[i].score = 1.0 + (double)(partial.size() - i) / (double)(partial.size() + 1);
+  }
+
+  std::vector<Candidate> verified_pool;
+  verified_pool.reserve(exact.size() + composed_vec.size() + prefix.size() + jianpin.size());
+  for (const auto& c : exact) verified_pool.push_back(c);
+  for (const auto& c : composed_vec) verified_pool.push_back(c);
+  for (const auto& c : prefix) verified_pool.push_back(c);
+  for (const auto& c : jianpin) verified_pool.push_back(c);
+
+  const std::string& neural_in = clean_py.empty() ? pinyin : clean_py;
+  auto neural = neural_in.empty() ? std::vector<Candidate>{}
+                                  : b.engine.query(context, neural_in, std::min(top_k, 8));
+  const bool pinyin_clean = is_pure_pinyin_input(pinyin);
+  const size_t min_chars = has_apostrophe ? (size_t)apostrophe_segs : 1;
   const size_t max_chars =
       n_syl > 0 ? (size_t)((!exact.empty() && n_syl <= 3) ? n_syl : n_syl + 1) : 0;
   std::vector<Candidate> neural_ok;
@@ -185,6 +256,140 @@ std::vector<Candidate> fuse(Bridge& b, const std::string& context, const std::st
   for (auto& c : neural) {
     if (!c.finished || of::has_repetition_loop(c.text)) continue;
     if (pinyin_clean && of::has_unexpected_punct(c.text)) continue;
+    const size_t clen = utf8_len(c.text);
+    if (clen < min_chars) continue;
+    if (n_syl > 0 && clen > max_chars) continue;
+    neural_ok.push_back(std::move(c));
+  }
+  double max_logp = -1e300;
+  for (const auto& c : neural_ok) max_logp = std::max(max_logp, c.score);
+
+  std::vector<Candidate> exact_plus_comp = std::move(exact);
+  for (auto& c : composed_vec) exact_plus_comp.push_back(std::move(c));
+
+  std::vector<Candidate> short_prefix, tail_prefix;
+  const size_t short_char_cap = n_syl > 0 ? (size_t)(n_syl + 1) : 4;
+  for (auto& c : prefix) {
+    if (short_prefix.size() < 6 && utf8_len(c.text) <= short_char_cap)
+      short_prefix.push_back(std::move(c));
+    else if (tail_prefix.size() < 10)
+      tail_prefix.push_back(std::move(c));
+  }
+
+  const bool mid_syllable = exact_plus_comp.empty();
+  const bool pure_jianpin_no_ctx =
+      mid_syllable && short_prefix.empty() && allow_jianpin && context.empty();
+  const double consensus_base = pure_jianpin_no_ctx ? 1.5 : 3.0;
+
+  std::vector<Candidate> neural_consensus, neural_other;
+  for (auto& c : neural_ok) {
+    const double rel = std::exp(c.score - max_logp);
+    if (has_text(verified_pool, c.text)) {
+      c.score = consensus_base + 0.4 * rel;
+      c.source = "neural";
+      neural_consensus.push_back(std::move(c));
+    } else if (!has_apostrophe && !pure_jianpin_no_ctx && neural_other.size() < 3) {
+      c.score = 1.15 + 0.3 * rel;
+      c.source = "neural";
+      neural_other.push_back(std::move(c));
+    }
+  }
+
+  const double short_pref_prio = mid_syllable ? 1.8 : 0.7;
+  const double jp_prio = (mid_syllable && short_prefix.empty()) ? 2.0 : 1.1;
+
+  add(std::move(neural_consensus));
+  add(norm_positive(std::move(exact_plus_comp), 2.2));
+  if (mid_syllable) add(norm_positive(std::move(short_prefix), short_pref_prio));
+  add(norm_positive(std::move(jianpin), jp_prio));
+  add(std::move(partial));
+  add(std::move(neural_other));
+  if (!mid_syllable) add(norm_positive(std::move(short_prefix), short_pref_prio));
+  add(norm_positive(std::move(tail_prefix), 0.0));
+
+  std::sort(merged.begin(), merged.end(),
+            [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
+  if ((int)merged.size() > top_k) merged.resize((size_t)top_k);
+  return merged;
+}
+
+std::vector<std::string> t9_decode_pinyins(const of::Lexicon* lex, const of::UserDict* ud,
+                                            const std::string& digits, int max_n);
+
+// T9 cross-reading aggregation with prefix user-habit learning, progressive 1st-syllable
+// partial fallback (`consumed > 0`), and protection against low-freq coincidences.
+std::vector<Candidate> fuse_t9(Bridge& b, const std::string& context,
+                               const std::string& digits, int top_k) {
+  std::vector<Candidate> merged;
+  auto add = [&merged](std::vector<Candidate>&& v) {
+    for (auto& c : v) {
+      bool seen = false;
+      for (auto& m : merged)
+        if (m.text == c.text) {
+          if (c.score > m.score) m = std::move(c);
+          seen = true;
+          break;
+        }
+      if (!seen) merged.push_back(std::move(c));
+    }
+  };
+  auto has_text = [](const std::vector<Candidate>& v, const std::string& text) {
+    for (const auto& c : v)
+      if (c.text == text) return true;
+    return false;
+  };
+
+  if (b.user_dict) {
+    std::vector<Candidate> u_ex, u_pre;
+    b.user_dict->query_t9(digits, top_k, &u_ex, &u_pre);
+    add(norm_positive(std::move(u_ex), 4.5));
+    add(norm_positive(std::move(u_pre), 3.6));
+  }
+
+  auto exact_pys = b.lexicon.t9_pinyin_candidates(digits, 64);
+  auto lexicon = b.lexicon.lookup_t9(digits, top_k);
+
+  std::vector<Candidate> exact;
+  double max_exact_freq = 0.0;
+  for (const auto& py : exact_pys) {
+    auto e = b.lexicon.lookup_exact(py, top_k);
+    for (auto& c : e) {
+      max_exact_freq = std::max(max_exact_freq, c.score);
+      if (!has_text(exact, c.text)) exact.push_back(std::move(c));
+    }
+  }
+
+  std::vector<std::string> decoded;
+  if (exact_pys.empty() || max_exact_freq < 500.0 || lexicon.size() < 5) {
+    decoded = t9_decode_pinyins(&b.lexicon, b.user_dict.get(), digits, 8);
+    for (size_t i = 0; i < decoded.size() && i < 2; ++i) {
+      Candidate comp;
+      if (b.lexicon.compose(decoded[i], &comp) && !has_text(exact, comp.text)) {
+        exact.push_back(comp);
+        if (!has_text(lexicon, comp.text)) lexicon.push_back(std::move(comp));
+      }
+      auto v = b.lexicon.lookup_prefix(decoded[i], 8);
+      for (auto& c : v) {
+        if (!has_text(lexicon, c.text)) lexicon.push_back(std::move(c));
+      }
+    }
+  }
+
+  const std::string neural_py =
+      (!exact_pys.empty() && max_exact_freq >= 500.0)
+          ? exact_pys.front()
+          : (!decoded.empty() ? decoded.front()
+                              : (!exact_pys.empty() ? exact_pys.front() : std::string()));
+
+  auto neural = neural_py.empty() ? std::vector<Candidate>{}
+                                  : b.engine.query(context, neural_py, std::min(top_k, 8));
+  const int n_syl = neural_py.empty() ? 0 : b.lexicon.approx_syllables(neural_py);
+  const size_t max_chars =
+      n_syl > 0 ? (size_t)((!exact.empty() && n_syl <= 3) ? n_syl : n_syl + 1) : 4;
+  std::vector<Candidate> neural_ok;
+  for (auto& c : neural) {
+    if (!c.finished || of::has_repetition_loop(c.text)) continue;
+    if (of::has_unexpected_punct(c.text)) continue;
     if (n_syl > 0 && utf8_len(c.text) > max_chars) continue;
     neural_ok.push_back(std::move(c));
   }
@@ -198,25 +403,48 @@ std::vector<Candidate> fuse(Bridge& b, const std::string& context, const std::st
       c.score = 3.0 + rel;
       c.source = "neural";
       neural_consensus.push_back(std::move(c));
-    } else if (neural_other.size() < 5) {
-      c.score = 1.5 + rel;
+    } else if (neural_other.size() < 3) {
+      c.score = 1.2 + 0.5 * rel;
       c.source = "neural";
       neural_other.push_back(std::move(c));
     }
   }
 
-  std::vector<Candidate> lex_exact, lex_other;
+  std::vector<Candidate> lex_exact, short_prefix, tail_prefix;
+  double max_pref_freq = 0.0;
+  const size_t short_char_cap = n_syl > 0 ? (size_t)(n_syl + 1) : (digits.size() / 2 + 2);
   for (auto& c : lexicon) {
-    if (has_text(exact, c.text))
+    if (has_text(exact, c.text)) {
       lex_exact.push_back(std::move(c));
-    else
-      lex_other.push_back(std::move(c));
+    } else if (short_prefix.size() < 8 && utf8_len(c.text) <= short_char_cap) {
+      max_pref_freq = std::max(max_pref_freq, c.score);
+      short_prefix.push_back(std::move(c));
+    } else if (tail_prefix.size() < 10) {
+      tail_prefix.push_back(std::move(c));
+    }
   }
 
+  // If exact T9 match is absent OR just a tiny low-freq coincidence (<500, like "真会是"=100)
+  // while a short prefix phrase ("整体上"=28035) is 20x+ more frequent, promote short_prefix!
+  const bool weak_or_no_exact =
+      lex_exact.empty() ||
+      (n_syl > 1 && max_exact_freq < 500.0 && max_pref_freq > max_exact_freq * 20.0);
+  const double short_pref_prio = weak_or_no_exact ? 2.25 : 0.7;
+
+  // On a single-syllable query (e.g. "94" / "yi"), keep ALL exact homophones ahead of
+  // longer prefix phrases so expanding the candidate grid shows homophones instead of
+  // progressively longer words.
+  auto t9_partial = (n_syl == 1 && !lex_exact.empty())
+                        ? std::vector<Candidate>{}
+                        : b.lexicon.lookup_t9_partial_prefixes(digits, std::min(top_k, 20));
+
   add(std::move(neural_consensus));
-  add(norm_positive(std::move(lex_exact), 2.0));
+  if (weak_or_no_exact) add(norm_positive(std::move(short_prefix), short_pref_prio));
+  add(norm_positive(std::move(lex_exact), 2.2));
   add(std::move(neural_other));
-  add(norm_positive(std::move(lex_other), 0.0));
+  add(norm_positive(std::move(t9_partial), 1.0));
+  if (!weak_or_no_exact) add(norm_positive(std::move(short_prefix), short_pref_prio));
+  add(norm_positive(std::move(tail_prefix), 0.0));
 
   std::sort(merged.begin(), merged.end(),
             [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
@@ -307,110 +535,262 @@ const std::array<std::vector<int>, 10>& t9_by_digit() {
 
 double pinyin_freq(const of::Lexicon* lex, const std::string& py) {
   if (!lex || lex->size() == 0) return 0.0;
-  auto ex = lex->lookup_exact(py, 1);
-  if (!ex.empty()) return ex.front().score;
-  auto pre = lex->lookup_prefix(py, 1);
-  if (!pre.empty()) return pre.front().score;
+  auto sum_scores = [](const std::vector<Candidate>& v) {
+    double s = 0.0;
+    for (const auto& c : v) s += c.score;
+    return s;
+  };
+  auto ex = lex->lookup_exact(py, 5);
+  if (!ex.empty()) return std::log(1.0 + sum_scores(ex));
+  auto pre = lex->lookup_prefix(py, 5);
+  if (!pre.empty()) return std::log(1.0 + sum_scores(pre)) * 0.6;
   return 0.0;
 }
 
+bool is_rare_interjection(const std::string& syl) {
+  return syl == "m" || syl == "n" || syl == "ng" || syl == "hm" || syl == "hng" ||
+         syl == "lo" || syl == "yo";
+}
+
+// Position-based beam search DP for T9 digit sequences (O(N * beam * branching)).
+// Never locks g_mu itself so fuse_t9() can invoke it while holding g_mu.
+std::vector<std::string> t9_decode_pinyins(const of::Lexicon* lex, const of::UserDict* ud,
+                                            const std::string& digits, int max_n) {
+  if (digits.empty() || max_n <= 0) return {};
+  for (char c : digits)
+    if (c < '2' || c > '9') return {};
+  if (digits.size() > 48) return {};
+
+  const size_t n = digits.size();
+  const bool allow_rare = (n <= 2);
+  const auto& syls = t9_syllables();
+  const auto& by_digit = t9_by_digit();
+
+  // Compute NEGATIVE log-probability syllable priors once per lexicon (re-checked if lex changes).
+  // Subtracting kLogFreqNorm keeps every syllable cost <= 0 so splitting into more syllables
+  // (e.g. 'yi+e+o+hu') is ALWAYS penalized instead of accumulating positive frequency mass.
+  static const of::Lexicon* cached_lex = nullptr;
+  static std::vector<double> cached_priors;
+  if (cached_lex != lex || cached_priors.size() != syls.size()) {
+    constexpr double kLogFreqNorm = 18.0;
+    constexpr double kBoundaryPenalty = 2.0;
+    cached_priors.assign(syls.size(), -kLogFreqNorm - kBoundaryPenalty);
+    for (size_t i = 0; i < syls.size(); ++i) {
+      double logf = 0.0;
+      if (lex && lex->size() > 0) {
+        auto ex = lex->lookup_exact(syls[i].text, 5);
+        double sum = 0.0;
+        for (const auto& c : ex) sum += c.score;
+        if (sum > 0.0) logf = std::log(1.0 + sum);
+      }
+      double extra_pen = 0.0;
+      if (syls[i].text.size() == 1) extra_pen = 2.5;  // discourage stray 'a'/'e'/'o' splits
+      cached_priors[i] = (logf - kLogFreqNorm) - kBoundaryPenalty - extra_pen;
+    }
+    cached_lex = lex;
+  }
+
+  struct State {
+    std::string py;
+    double score;
+  };
+  constexpr size_t kBeamWidth = 24;
+  std::vector<std::vector<State>> dp(n + 1);
+  dp[0].push_back({"", 0.0});
+
+  auto push_and_prune = [](std::vector<State>& bucket, std::string py, double score) {
+    for (auto& st : bucket) {
+      if (st.py == py) {
+        if (score > st.score) st.score = score;
+        return;
+      }
+    }
+    bucket.push_back({std::move(py), score});
+  };
+
+  for (size_t pos = 0; pos < n; ++pos) {
+    if (dp[pos].empty()) continue;
+    // Prune current bucket before expanding.
+    if (dp[pos].size() > kBeamWidth) {
+      std::sort(dp[pos].begin(), dp[pos].end(),
+                [](const State& a, const State& b) { return a.score > b.score; });
+      dp[pos].resize(kBeamWidth);
+    }
+    const char d = digits[pos];
+    const auto& group = by_digit[(size_t)(d - '0')];
+    for (const auto& st : dp[pos]) {
+      for (int idx : group) {
+        const T9Syllable& s = syls[(size_t)idx];
+        if (!allow_rare && is_rare_interjection(s.text)) continue;
+        if (pos + s.code.size() > n) continue;
+        if (digits.compare(pos, s.code.size(), s.code) != 0) continue;
+        push_and_prune(dp[pos + s.code.size()], st.py + s.text,
+                       st.score + cached_priors[(size_t)idx]);
+      }
+    }
+  }
+
+  struct Scored {
+    std::string py;
+    bool full;
+    double score;
+  };
+  std::vector<Scored> fulls;
+  std::vector<Scored> prefs;
+  std::unordered_set<std::string> seen;
+
+  // Complete segmentations from pos == n.
+  auto& finals = dp[n];
+  std::sort(finals.begin(), finals.end(),
+            [](const State& a, const State& b) { return a.score > b.score; });
+  if (finals.size() > 64) finals.resize(64);
+  for (size_t i = 0; i < finals.size(); ++i) {
+    double sc = finals[i].score;
+    // Boost real dictionary words/phrases and check Viterbi sentence score on top 16.
+    if (lex && lex->size() > 0) {
+      const double f = pinyin_freq(lex, finals[i].py);
+      if (f > 0.0) sc += f * 2.5;
+      if (i < 16 && n >= 4) {
+        auto comp = lex->lookup(finals[i].py, 1);
+        if (!comp.empty() && comp.front().score > 0.0)
+          sc += std::log(1.0 + comp.front().score) * 0.4;
+      }
+    }
+    if (ud && i < 16) {
+      std::vector<Candidate> u_ex, u_fz;
+      ud->query_smart(finals[i].py, 1, &u_ex, &u_fz);
+      if (!u_ex.empty()) sc += 40.0 + std::log(1.0 + u_ex.front().score) * 5.0;
+      else if (!u_fz.empty()) sc += 25.0 + std::log(1.0 + u_fz.front().score) * 4.0;
+    }
+    if (seen.insert(finals[i].py).second) {
+      fulls.push_back({finals[i].py, true, sc});
+    }
+  }
+
+  // Prefix completions ONLY for tail positions (strictly after full segmentations).
+  const size_t start_pos = n > 6 ? n - 6 : 0;
+  for (size_t pos = start_pos; pos < n; ++pos) {
+    if (dp[pos].empty()) continue;
+    const size_t rem = n - pos;
+    const auto& group = by_digit[(size_t)(digits[pos] - '0')];
+    for (size_t si = 0; si < dp[pos].size() && si < 8; ++si) {
+      const auto& st = dp[pos][si];
+      for (int idx : group) {
+        const T9Syllable& s = syls[(size_t)idx];
+        if (!allow_rare && is_rare_interjection(s.text)) continue;
+        if (s.code.size() <= rem) continue;
+        if (digits.compare(pos, rem, s.code, 0, rem) != 0) continue;
+        std::string py = st.py + s.text;
+        if (!seen.insert(py).second) continue;
+        const size_t extra = s.code.size() - rem;
+        double sc = st.score + cached_priors[(size_t)idx] - 0.65 * (double)extra;
+        if (lex && lex->size() > 0) {
+          const double f = pinyin_freq(lex, py);
+          if (f > 0.0) sc += f * 0.5;
+        }
+        prefs.push_back({std::move(py), false, sc});
+        if (prefs.size() >= 64) break;
+      }
+      if (prefs.size() >= 64) break;
+    }
+    if (prefs.size() >= 64) break;
+  }
+
+  auto cmp = [](const Scored& a, const Scored& b) {
+    if (a.score != b.score) return a.score > b.score;
+    if (a.py.size() != b.py.size()) return a.py.size() < b.py.size();
+    return a.py < b.py;
+  };
+  std::sort(fulls.begin(), fulls.end(), cmp);
+  std::sort(prefs.begin(), prefs.end(), cmp);
+
+  std::vector<std::string> out;
+  out.reserve((size_t)max_n);
+  for (auto& s : fulls) {
+    if ((int)out.size() >= max_n) break;
+    out.push_back(std::move(s.py));
+  }
+  for (auto& s : prefs) {
+    if ((int)out.size() >= max_n) break;
+    out.push_back(std::move(s.py));
+  }
+  return out;
+}
+
+// Strict single-syllable guesses for the T9 left pinyin strip:
+//   1) Complete single syllables matching a prefix of `digits` (longest match first, then freq).
+//   2) Single-syllable prefix completions when `digits` itself is still inside 1 syllable.
+//   3) Single letters mapped to the FIRST digit `digits[0]` (e.g. '9' -> w, x, y, z).
+// Never emits multi-syllable strings.
 std::string t9_pinyins_json(const std::string& digits) {
   if (digits.empty()) return "[]";
   for (char c : digits)
     if (c < '2' || c > '9') return "[]";
-  // shortcut: cap digit run at 48; longer sequences are beyond phrase-length T9 use.
-  if (digits.size() > 48) return "[]";
 
   const auto& syls = t9_syllables();
   const auto& by_digit = t9_by_digit();
-  std::vector<std::pair<std::string, bool>> raw;  // (pinyin, is_full_segmentation)
-  raw.reserve(256);
-  std::unordered_set<std::string> seen;
-  int budget = 3000;  // DFS node budget bounds ambiguous digit runs
-  int full_count = 0, prefix_count = 0;
-  std::string cur;
+  const bool allow_rare = (digits.size() <= 2);
 
-  auto dfs = [&](auto&& self, size_t pos) -> void {
-    if (budget <= 0) return;
-    if (pos == digits.size()) {
-      if (full_count < 128) {
-        if (seen.insert(cur).second) raw.emplace_back(cur, true);
-        ++full_count;
-      }
-      return;
-    }
-    const char d = digits[pos];
-    const auto& group = by_digit[(size_t)(d - '0')];
-    const size_t rem = digits.size() - pos;
-    // Prefix syllable: tail is a proper prefix of a longer syllable code.
-    for (int idx : group) {
-      const T9Syllable& s = syls[(size_t)idx];
-      if (s.code.size() <= rem) continue;
-      if (digits.compare(pos, rem, s.code, 0, rem) != 0) continue;
-      if (--budget <= 0) return;
-      if (prefix_count < 128) {
-        std::string py = cur + s.text;
-        if (seen.insert(py).second) raw.emplace_back(std::move(py), false);
-        ++prefix_count;
-      }
-    }
-    // Complete syllable: advance along the digit string.
-    for (int idx : group) {
-      const T9Syllable& s = syls[(size_t)idx];
-      if (digits.compare(pos, s.code.size(), s.code) != 0) continue;
-      if (--budget <= 0) return;
-      const size_t before = cur.size();
-      cur += s.text;
-      self(self, pos + s.code.size());
-      cur.resize(before);
-      if (budget <= 0) return;
-    }
+  struct SylHit {
+    std::string text;
+    size_t match_len;
+    double freq;
   };
-  dfs(dfs, 0);
+  std::vector<SylHit> exact_pre;
+  std::vector<SylHit> cont_pre;
+  std::unordered_set<std::string> seen;
 
-  std::string resp;
   {
     std::lock_guard<std::mutex> lock(g_mu);
     const of::Lexicon* lex = g_bridge ? &g_bridge->lexicon : nullptr;
-    struct Scored {
-      const std::string* py;
-      bool full;
-      double score;
-    };
-    std::vector<Scored> scored;
-    scored.reserve(raw.size());
-    bool any_positive = false;
-    for (const auto& entry : raw) {
-      const double sc = pinyin_freq(lex, entry.first);
-      if (sc > 0.0) any_positive = true;
-      scored.push_back({&entry.first, entry.second, sc});
-    }
-    std::vector<Scored> out;
-    out.reserve(scored.size());
-    for (const auto& s : scored) {
-      if (any_positive) {
-        if (s.score > 0.0) out.push_back(s);
-      } else if (s.full) {
-        out.push_back(s);
+    const auto& group = by_digit[(size_t)(digits[0] - '0')];
+    for (int idx : group) {
+      const T9Syllable& s = syls[(size_t)idx];
+      if (!allow_rare && is_rare_interjection(s.text)) continue;
+      if (s.code.size() <= digits.size()) {
+        // Complete single syllable matching a prefix of `digits`.
+        if (digits.compare(0, s.code.size(), s.code) != 0) continue;
+        if (!seen.insert(s.text).second) continue;
+        const double f = pinyin_freq(lex, s.text);
+        exact_pre.push_back({s.text, s.code.size(), f});
+      } else {
+        // Single syllable that starts with ALL of `digits` (still strictly 1 syllable!).
+        if (s.code.compare(0, digits.size(), digits) != 0) continue;
+        if (!seen.insert(s.text).second) continue;
+        const double f = pinyin_freq(lex, s.text);
+        cont_pre.push_back({s.text, digits.size(), f});
       }
     }
-    if (!any_positive && out.empty()) {
-      // No lexicon hits and no complete segmentation: fall back to prefix candidates.
-      out = scored;
-    }
-    std::sort(out.begin(), out.end(), [](const Scored& a, const Scored& b) {
-      if (a.score != b.score) return a.score > b.score;
-      if (a.full != b.full) return a.full > b.full;
-      if (a.py->size() != b.py->size()) return a.py->size() < b.py->size();
-      return *a.py < *b.py;
-    });
-    if (out.size() > 50) out.resize(50);
-    std::vector<of::Json> arr;
-    arr.reserve(out.size());
-    for (const auto& s : out) arr.push_back(of::detail::jstr(*s.py));
-    resp = of::json_dump(of::detail::jarr(std::move(arr)));
   }
-  return resp;
+
+  std::sort(exact_pre.begin(), exact_pre.end(), [](const SylHit& a, const SylHit& b) {
+    if (a.match_len != b.match_len) return a.match_len > b.match_len;
+    if (a.freq != b.freq) return a.freq > b.freq;
+    return a.text < b.text;
+  });
+  std::sort(cont_pre.begin(), cont_pre.end(), [](const SylHit& a, const SylHit& b) {
+    if (a.freq != b.freq) return a.freq > b.freq;
+    if (a.text.size() != b.text.size()) return a.text.size() < b.text.size();
+    return a.text < b.text;
+  });
+
+  std::vector<of::Json> arr;
+  for (const auto& h : exact_pre) arr.push_back(of::detail::jstr(h.text));
+  for (const auto& h : cont_pre) {
+    if (arr.size() >= 24) break;
+    arr.push_back(of::detail::jstr(h.text));
+  }
+
+  // Always append the single letters belonging to the FIRST digit `digits[0]`.
+  static const char* const kDigitLetters[10] = {
+      "", "", "abc", "def", "ghi", "jkl", "mno", "pqrs", "tuv", "wxyz"};
+  const char* letters = kDigitLetters[(size_t)(digits[0] - '0')];
+  for (const char* p = letters; *p; ++p) {
+    std::string one(1, *p);
+    if (seen.insert(one).second) arr.push_back(of::detail::jstr(std::move(one)));
+  }
+
+  return of::json_dump(of::detail::jarr(std::move(arr)));
 }
 
 }  // namespace
@@ -490,13 +870,31 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_objectforest_ime_EngineBridge_nati
       auto cands = fuse(*g_bridge, context, pinyin, top_k);
       std::vector<of::Json> arr;
       arr.reserve(cands.size());
-      for (const auto& c : cands) {
-        arr.push_back(of::detail::jobj({
-            {"text", of::detail::jstr(c.text)},
-            {"score", of::detail::jnum(c.score)},
-            {"source", of::detail::jstr(c.source)},
-        }));
-      }
+      for (const auto& c : cands) arr.push_back(candidate_to_json(c));
+      resp = of::json_dump(of::detail::jarr(std::move(arr)));
+    }
+  }
+  return utf8_to_jstring(env, resp);
+}
+
+extern "C" JNIEXPORT jstring JNICALL Java_com_objectforest_ime_EngineBridge_nativeQueryT9(
+    JNIEnv* env, jobject /*thiz*/, jstring j_context, jstring j_digits, jint j_top_k) {
+  const std::string context = jstring_to_utf8(env, j_context);
+  const std::string digits = jstring_to_utf8(env, j_digits);
+  int top_k = (int)j_top_k;
+  if (top_k <= 0) top_k = 5;
+  if (top_k > 100) top_k = 100;
+
+  std::string resp;
+  {
+    std::lock_guard<std::mutex> lock(g_mu);
+    if (!g_bridge || digits.empty()) {
+      resp = "[]";
+    } else {
+      auto cands = fuse_t9(*g_bridge, context, digits, top_k);
+      std::vector<of::Json> arr;
+      arr.reserve(cands.size());
+      for (const auto& c : cands) arr.push_back(candidate_to_json(c));
       resp = of::json_dump(of::detail::jarr(std::move(arr)));
     }
   }
@@ -518,8 +916,38 @@ extern "C" JNIEXPORT void JNICALL Java_com_objectforest_ime_EngineBridge_nativeC
   std::lock_guard<std::mutex> lock(g_mu);
   if (!g_bridge || !g_bridge->user_dict) return;
   std::string err;
-  if (!g_bridge->user_dict->record_commit(pinyin, text, &err))
+  if (!g_bridge->user_dict->record_commit(pinyin, text, &err, &g_bridge->lexicon))
     OF_LOGE("record_commit failed: %s", err.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_objectforest_ime_EngineBridge_nativeSetMemoryPolicy(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint j_half_life_days, jint j_min_count) {
+  std::lock_guard<std::mutex> lock(g_mu);
+  if (!g_bridge || !g_bridge->user_dict) return;
+  g_bridge->user_dict->set_memory_policy((double)j_half_life_days, (int)j_min_count);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_objectforest_ime_EngineBridge_nativePinWord(
+    JNIEnv* env, jobject /*thiz*/, jstring j_pinyin, jstring j_text, jboolean j_pinned) {
+  const std::string pinyin = jstring_to_utf8(env, j_pinyin);
+  const std::string text = jstring_to_utf8(env, j_text);
+  if (pinyin.empty() || text.empty()) return;
+  std::lock_guard<std::mutex> lock(g_mu);
+  if (!g_bridge || !g_bridge->user_dict) return;
+  std::string err;
+  if (!g_bridge->user_dict->pin_word(pinyin, text, j_pinned == JNI_TRUE, &err, &g_bridge->lexicon))
+    OF_LOGE("pin_word failed: %s", err.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_objectforest_ime_EngineBridge_nativeForgetWord(
+    JNIEnv* env, jobject /*thiz*/, jstring j_text) {
+  const std::string text = jstring_to_utf8(env, j_text);
+  if (text.empty()) return;
+  std::lock_guard<std::mutex> lock(g_mu);
+  if (!g_bridge || !g_bridge->user_dict) return;
+  std::string err;
+  if (!g_bridge->user_dict->forget_word(text, &err))
+    OF_LOGE("forget_word failed: %s", err.c_str());
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_objectforest_ime_EngineBridge_nativeReset(

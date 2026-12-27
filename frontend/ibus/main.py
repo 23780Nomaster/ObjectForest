@@ -30,7 +30,7 @@ CTX_MAX = 64
 
 PUNCT_CN = {
     ",": "，", ".": "。", "?": "？", "!": "！", ";": "；", ":": "：",
-    "(": "（", ")": "）", "<": "《", ">": "》",
+    "(": "（", ")": "）", "<": "《", ">": "》", "\\": "、",
 }
 NAV_KEYS = ("left", "right", "home", "end")  # clear context when not composing
 
@@ -141,12 +141,20 @@ class DaemonClient:
         return self._request({"op": "ping"}) or {}
 
     def query(self, context, pinyin, top_k=TOP_K):
+        return [t for t, _ in self.query_items(context, pinyin, top_k)]
+
+    def query_items(self, context, pinyin, top_k=TOP_K):
         self._req_id += 1
         resp = self._request({"op": "query", "req_id": self._req_id,
                               "context": context, "pinyin": pinyin, "top_k": top_k})
         if not resp:
             return []
-        return [c.get("text", "") for c in resp.get("candidates", [])]
+        out = []
+        for c in resp.get("candidates", []):
+            text = c.get("text", "")
+            consumed = int(c.get("consumed", 0) or 0)
+            out.append((text, consumed))
+        return out
 
     def commit(self, pinyin, text):
         self._request({"op": "commit", "pinyin": pinyin, "text": text})
@@ -179,11 +187,14 @@ class IMEState:
     def _clear(self):
         self.preedit = ""
         self.candidates = []
+        self.candidate_consumed = []
         self.page = 0
         self.highlighted = 0
         self.left_context = ""
         self.shift_pending = False
         self.quote_state = {}
+        self._coined_pinyin = ""
+        self._coined_word = ""
 
     def focus_in(self):
         self.shift_pending = False
@@ -212,8 +223,7 @@ class IMEState:
 
     def commit_candidate(self, global_index):
         if self.preedit and 0 <= global_index < len(self.candidates):
-            return self._commit_text(self.candidates[global_index],
-                                     learn=not self._vu_active())
+            return self._select_candidate(global_index)
         return ("consume",)
 
     def process_key(self, name, shift_held=False, release=False):
@@ -235,6 +245,10 @@ class IMEState:
             self.preedit += name
             self._query()
             return ("update",)
+        if name is not None and len(name) == 1 and "A" <= name <= "Z":
+            if self.mode == "en" or not self.preedit:
+                return ("pass",)
+            return self._commit_highlighted_then(name)
         if name == "'":
             if self.mode == "en":
                 return ("pass",)
@@ -257,11 +271,12 @@ class IMEState:
                 return ("update",)
             idx = self.page * PAGE_SIZE + int(name) - 1
             if name in "12345" and idx < len(self.candidates):
-                return self._commit_text(self.candidates[idx],
-                                         learn=not self._vu_active())
+                return self._select_candidate(idx)
             return ("consume",)
         if name == "return":
             if self.preedit:
+                self._coined_pinyin = ""
+                self._coined_word = ""
                 return self._commit_text(self.preedit, learn=False)
             self.left_context = ""
             return ("pass",)
@@ -279,9 +294,7 @@ class IMEState:
             if self.preedit:
                 self._query()
             else:
-                self.candidates = []
-                self.page = 0
-                self.highlighted = 0
+                self._clear_composition()
             return ("update",)
         if name in ("-", "pageup"):
             if not self.preedit:
@@ -320,34 +333,89 @@ class IMEState:
                 self.left_context = ""
             return ("pass",)
         if name in PUNCT_CN:
-            if self.mode == "cn" and not self.preedit:
-                return self._commit_text(PUNCT_CN[name], learn=False)
+            if self.mode == "cn":
+                if not self.preedit:
+                    return self._commit_text(PUNCT_CN[name], learn=False)
+                if not self._vu_active():
+                    return self._commit_highlighted_then(PUNCT_CN[name])
             return ("pass",)
         if name == '"':
-            if self.mode == "cn" and not self.preedit:
-                return self._smart_quote('"')
+            if self.mode == "cn":
+                if not self.preedit:
+                    return self._smart_quote('"')
+                if not self._vu_active():
+                    q = self._next_quote('"')
+                    return self._commit_highlighted_then(q)
             return ("pass",)
         return ("pass",)
 
     def _query(self):
         if self._vu_active():
-            cands = self.vu_mode.query(self.preedit) or []
+            raw = self.vu_mode.query(self.preedit) or []
+            items = [(t, 0) for t in raw]
+        elif hasattr(self.client, "query_items"):
+            items = self.client.query_items(self.left_context, self.preedit, TOP_K) or []
         else:
-            cands = self.client.query(self.left_context, self.preedit, TOP_K) or []
-        self.candidates = cands
+            raw = self.client.query(self.left_context, self.preedit, TOP_K) or []
+            items = [(x[0], int(x[1])) if isinstance(x, tuple) else (x, 0) for x in raw]
+        self.candidates = [t for t, _ in items]
+        self.candidate_consumed = [n for _, n in items]
         self.page = 0
         self.highlighted = 0
+
+    def _select_candidate(self, idx):
+        text = self.candidates[idx]
+        consumed = self.candidate_consumed[idx] if idx < len(self.candidate_consumed) else 0
+        learn = not self._vu_active()
+        if learn and 0 < consumed < len(self.preedit):
+            seg_py = self.preedit[:consumed].replace("'", "")
+            rem = self.preedit[consumed:].lstrip("'")
+            if rem:
+                self._coined_pinyin += seg_py
+                self._coined_word += text
+                self.left_context = (self.left_context + text)[-CTX_MAX:]
+                self.preedit = rem
+                self._query()
+                return ("commit_partial", text)
+        return self._commit_text(text, learn=learn)
 
     def _commit_highlighted(self):
         idx = self.page * PAGE_SIZE + self.highlighted
         if idx < len(self.candidates):
-            return self._commit_text(self.candidates[idx],
-                                     learn=not self._vu_active())
+            return self._select_candidate(idx)
+        self._coined_pinyin = ""
+        self._coined_word = ""
         return self._commit_text(self.preedit, learn=False)  # daemon down: raw fallback
+
+    def _commit_highlighted_then(self, suffix):
+        idx = self.page * PAGE_SIZE + self.highlighted
+        if idx < len(self.candidates):
+            # If currently highlighted candidate is partial, prefer first full candidate for punct commit.
+            consumed = self.candidate_consumed[idx] if idx < len(self.candidate_consumed) else 0
+            if 0 < consumed < len(self.preedit):
+                full_idx = next((i for i, n in enumerate(self.candidate_consumed)
+                                 if n == 0 or n >= len(self.preedit)), idx)
+                idx = full_idx
+            word = self.candidates[idx]
+            self._record_final_learn(word)
+        else:
+            word = self.preedit
+        out = word + suffix
+        self.left_context = (self.left_context + out)[-CTX_MAX:]
+        self._clear_composition()
+        return ("commit", out)
+
+    def _record_final_learn(self, text):
+        self.client.commit(self.preedit, text)
+        if self._coined_word:
+            full_py = self._coined_pinyin + self.preedit.replace("'", "")
+            full_word = self._coined_word + text
+            if len(full_word) >= 2 and full_py:
+                self.client.commit(full_py, full_word)
 
     def _commit_text(self, text, *, learn):
         if learn:
-            self.client.commit(self.preedit, text)
+            self._record_final_learn(text)
         self.left_context = (self.left_context + text)[-CTX_MAX:]
         self._clear_composition()
         return ("commit", text)
@@ -355,24 +423,31 @@ class IMEState:
     def _clear_composition(self):
         self.preedit = ""
         self.candidates = []
+        self.candidate_consumed = []
         self.page = 0
         self.highlighted = 0
+        self._coined_pinyin = ""
+        self._coined_word = ""
 
     def _toggle_mode(self):
         if self.mode == "cn":
             if self.preedit:
                 self.mode = "en"
+                self._coined_pinyin = ""
+                self._coined_word = ""
                 return self._commit_text(self.preedit, learn=False)
             self.mode = "en"
         else:
             self.mode = "cn"
         return ("update",)
 
-    def _smart_quote(self, ch):
+    def _next_quote(self, ch):
         open_ = not self.quote_state.get(ch, False)
         self.quote_state[ch] = open_
-        text = {"'": ("‘", "’"), '"': ("“", "”")}[ch][0 if open_ else 1]
-        return self._commit_text(text, learn=False)
+        return {"'": ("‘", "’"), '"': ("“", "”")}[ch][0 if open_ else 1]
+
+    def _smart_quote(self, ch):
+        return self._commit_text(self._next_quote(ch), learn=False)
 
 
 KEYMAP = {
@@ -390,9 +465,10 @@ KEYMAP = {
     IBus.KEY_exclam: "!", IBus.KEY_semicolon: ";", IBus.KEY_colon: ":",
     IBus.KEY_parenleft: "(", IBus.KEY_parenright: ")",
     IBus.KEY_less: "<", IBus.KEY_greater: ">",
-    IBus.KEY_quotedbl: '"', IBus.KEY_apostrophe: "'",
+    IBus.KEY_quotedbl: '"', IBus.KEY_apostrophe: "'", IBus.KEY_backslash: "\\",
 }
 KEYMAP.update({getattr(IBus, "KEY_%s" % c): c for c in "abcdefghijklmnopqrstuvwxyz"})
+KEYMAP.update({getattr(IBus, "KEY_%s" % c): c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"})
 KEYMAP.update({getattr(IBus, "KEY_%d" % n): str(n) for n in range(10)})
 
 
@@ -431,6 +507,10 @@ class ObjectForestEngine(IBus.Engine):
             self.commit_text(IBus.Text.new_from_string(action[1]))
             self.hide_preedit_text()
             self.hide_lookup_table()
+            return True
+        if kind == "commit_partial":
+            self.commit_text(IBus.Text.new_from_string(action[1]))
+            self._render()
             return True
         if kind == "update":
             self._render()
