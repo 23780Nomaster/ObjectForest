@@ -999,23 +999,33 @@ class ObjectForestIME : InputMethodService() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun attachT9SwipeDigit(view: TextView, digit: Char) {
+        var downX = 0f
         var downY = 0f
         view.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true
+                    downX = event.rawX
                     downY = event.rawY
                     performKeyHaptic(v)
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     v.isPressed = false
+                    val dx = event.rawX - downX
                     val dy = event.rawY - downY
-                    if (dy < -dp(24)) {
-                        commitCompositionTop()
-                        insertRaw(digit.toString())
-                    } else {
-                        onDigit(digit)
+                    val dir = resolveSwipeDir(dx, dy, dp(24).toFloat())
+                    val binding = if (dir != null) {
+                        config.keyBindings["digit:$digit"]?.get(dir).orEmpty()
+                    } else ""
+                    val handled = binding.isNotEmpty() && executeSwipeAction(binding, v)
+                    if (!handled) {
+                        if (dy < -dp(24) && config.showQuickDigitsOnSwipe) {
+                            commitCompositionTop()
+                            insertRaw(digit.toString())
+                        } else {
+                            onDigit(digit)
+                        }
                     }
                     true
                 }
@@ -1030,23 +1040,33 @@ class ObjectForestIME : InputMethodService() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun attachT9SwipeSpace(view: TextView) {
+        var downX = 0f
         var downY = 0f
         view.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true
+                    downX = event.rawX
                     downY = event.rawY
                     performKeyHaptic(v)
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     v.isPressed = false
+                    val dx = event.rawX - downX
                     val dy = event.rawY - downY
-                    if (dy < -dp(24)) {
-                        commitCompositionTop()
-                        insertRaw("0")
-                    } else {
-                        onSpace()
+                    val dir = resolveSwipeDir(dx, dy, dp(24).toFloat())
+                    val binding = if (dir != null) {
+                        config.keyBindings["space"]?.get(dir).orEmpty()
+                    } else ""
+                    val handled = binding.isNotEmpty() && executeSwipeAction(binding, v)
+                    if (!handled) {
+                        if (dy < -dp(24) && config.showQuickDigitsOnSwipe) {
+                            commitCompositionTop()
+                            insertRaw("0")
+                        } else {
+                            onSpace()
+                        }
                     }
                     true
                 }
@@ -1211,18 +1231,27 @@ class ObjectForestIME : InputMethodService() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun attachPopupAndHaptic(view: TextView, tag: String) {
+        var downX = 0f
+        var downY = 0f
         view.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     v.isPressed = true
+                    downX = event.rawX
+                    downY = event.rawY
                     performKeyHaptic(v)
                     if (config.popupPreview) showKeyPopup(v, (v as TextView).text.toString())
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     v.isPressed = false
-                    scheduleDismissPopup()
-                    onKeyTag(tag)
+                    val dir = resolveSwipeDir(event.rawX - downX, event.rawY - downY, dp(24).toFloat())
+                    val binding = if (dir != null) config.keyBindings[tag]?.get(dir).orEmpty() else ""
+                    val handled = binding.isNotEmpty() && executeSwipeAction(binding, v)
+                    if (!handled) {
+                        scheduleDismissPopup()
+                        onKeyTag(tag)
+                    }
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
@@ -1253,6 +1282,12 @@ class ObjectForestIME : InputMethodService() {
         }
         val tv = keyPopupText ?: return
         tv.text = label
+        tv.textSize = when {
+            label.length <= 1 -> 24f
+            label.length <= 2 -> 19f
+            label.length <= 4 -> 14f
+            else -> 11f
+        }
         tv.setTextColor(config.textPrimary)
         tv.background = KeyboardDrawables.makePopupDrawable(density, config)
         val xOff = (anchor.width - dp(48)) / 2
@@ -1335,6 +1370,62 @@ class ObjectForestIME : InputMethodService() {
             tag == "symbols" -> onToggleSymbols()
             tag == "backspace" -> handleBackspace()
         }
+    }
+
+    private fun resolveSwipeDir(dx: Float, dy: Float, thresholdPx: Float): String? {
+        val ax = kotlin.math.abs(dx)
+        val ay = kotlin.math.abs(dy)
+        if (maxOf(ax, ay) < thresholdPx) return null
+        return if (ax > ay) {
+            if (dx > 0f) "right" else "left"
+        } else {
+            if (dy > 0f) "down" else "up"
+        }
+    }
+
+    private fun executeSwipeAction(action: String, anchor: View): Boolean {
+        val label: String
+        when {
+            action.startsWith("text:") -> {
+                val text = action.substring(5)
+                if (text.isEmpty()) return false
+                commitCompositionTop()
+                insertRaw(text)
+                label = if (text.length <= 4) text else text.take(3) + "…"
+            }
+            action == "act:clear" -> {
+                clearComposition(resetNative = true)
+                label = "重输"
+            }
+            action == "act:symbols" -> {
+                onToggleSymbols()
+                label = "符号"
+            }
+            action == "act:emoji" -> {
+                toggleEmojiPanel()
+                label = "表情"
+            }
+            action == "act:mode" -> {
+                onToggleMode()
+                label = "中/En"
+            }
+            action == "act:layout" -> {
+                onToggleLayout()
+                label = "9/26键"
+            }
+            action == "act:backspace" -> {
+                handleBackspace()
+                label = "⌫"
+            }
+            action == "act:enter" -> {
+                onEnter()
+                label = "⏎"
+            }
+            else -> return false
+        }
+        if (config.popupPreview) showKeyPopup(anchor, label)
+        scheduleDismissPopup()
+        return true
     }
 
     @SuppressLint("ClickableViewAccessibility")

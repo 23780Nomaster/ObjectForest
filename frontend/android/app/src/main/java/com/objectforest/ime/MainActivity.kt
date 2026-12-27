@@ -16,6 +16,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
@@ -379,6 +380,38 @@ class MainActivity : Activity() {
         addSwitchRow("26 键按键气泡预览", currentConfig.popupPreview) { on ->
             updateConfig(currentConfig.copy(popupPreview = on), markCustom = true)
         }
+        addSwitchRow("九键上滑输入对应数字", currentConfig.showQuickDigitsOnSwipe) { on ->
+            updateConfig(currentConfig.copy(showQuickDigitsOnSwipe = on), markCustom = true)
+        }
+
+        val d = resources.displayMetrics.density
+        val gestureRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        fun primaryButton(label: String, weight: Float, onClick: () -> Unit): TextView =
+            TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(10), dp(8), dp(10))
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 8f * d
+                    setColor(getColor(R.color.key_accent))
+                }
+                setOnClickListener { onClick() }
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, weight
+                ).apply { setMargins(dp(2), 0, dp(2), 0) }
+            }
+        gestureRow.addView(primaryButton("✨ 键位与四向手势编辑", 1.6f) { showGestureEditorDialog() })
+        gestureRow.addView(primaryButton("极客四向预设", 1f) {
+            updateConfig(currentConfig.copy(keyBindings = GesturePresets.geekBindings()), markCustom = true)
+            toast("已应用极客四向预设")
+        })
+        configContainer.addView(gestureRow)
 
         addSegmentedRow(
             "记忆时长（防手误 / 长期偏好）",
@@ -575,6 +608,251 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
         }
         configContainer.addView(sw)
+    }
+
+    // ---- Per-key 4-way swipe gesture editor -------------------------------
+
+    private fun gestureActionLabel(action: String): String = when {
+        action.isEmpty() -> "默认/无"
+        action.startsWith("text:") -> action.substring(5)
+        action == "act:clear" -> "重输"
+        action == "act:symbols" -> "符号面板"
+        action == "act:emoji" -> "表情面板"
+        action == "act:mode" -> "中/En"
+        action == "act:layout" -> "9/26键"
+        action == "act:backspace" -> "删除"
+        action == "act:enter" -> "回车"
+        else -> action
+    }
+
+    private fun showGestureEditorDialog() {
+        val d = resources.displayMetrics.density
+        var t9Grid = true
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(4))
+        }
+        val chipsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val hint = TextView(this).apply {
+            text = "点击按键设置 ↑↓←→ 四向手势；带高亮边框的按键已自定义"
+            textSize = 11f
+            setTextColor(getColor(R.color.text_muted))
+            setPadding(0, dp(8), 0, dp(4))
+        }
+
+        fun renderGrid() {
+            grid.removeAllViews()
+            fun keyCell(tag: String, label: String): TextView {
+                val acts = currentConfig.keyBindings[tag]
+                val custom = acts != null && !acts.isEmpty()
+                return TextView(this).apply {
+                    text = label
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    setPadding(dp(2), dp(8), dp(2), dp(8))
+                    setTextColor(if (custom) Color.WHITE else getColor(R.color.text_primary))
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = 8f * d
+                        setColor(getColor(R.color.key_special))
+                        setStroke(
+                            if (custom) maxOf(2, dp(2)) else maxOf(1, dp(1)),
+                            if (custom) getColor(R.color.key_accent) else getColor(R.color.panel_stroke)
+                        )
+                    }
+                    setOnClickListener {
+                        showSingleKeyBindingDialog(tag, label.replace("\n", " ")) { renderGrid() }
+                    }
+                }
+            }
+            fun addRow(cells: List<Pair<String, String>>) {
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                for ((tag, label) in cells) {
+                    row.addView(
+                        keyCell(tag, label),
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                            .apply { setMargins(dp(2), dp(2), dp(2), dp(2)) }
+                    )
+                }
+                grid.addView(row)
+            }
+            if (t9Grid) {
+                addRow(
+                    listOf(
+                        "digit:2" to "2\nabc", "digit:3" to "3\ndef",
+                        "digit:4" to "4\nghi", "digit:5" to "5\njkl"
+                    )
+                )
+                addRow(
+                    listOf(
+                        "digit:6" to "6\nmno", "digit:7" to "7\npqrs",
+                        "digit:8" to "8\ntuv", "digit:9" to "9\nwxyz"
+                    )
+                )
+                addRow(listOf("space" to "0\n空格"))
+            } else {
+                addRow("qwertyuiop".map { "letter:$it" to it.toString() })
+                addRow("asdfghjkl".map { "letter:$it" to it.toString() })
+                addRow("zxcvbnm".map { "letter:$it" to it.toString() })
+            }
+        }
+
+        fun renderChips() {
+            chipsRow.removeAllViews()
+            for (isT9 in listOf(true, false)) {
+                val active = isT9 == t9Grid
+                val chip = TextView(this).apply {
+                    text = if (isT9) "9 键" else "26 键"
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10), dp(7), dp(10), dp(7))
+                    setTextColor(if (active) Color.WHITE else getColor(R.color.text_secondary))
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = 8f * d
+                        setColor(if (active) getColor(R.color.key_accent) else getColor(R.color.key_special))
+                    }
+                    setOnClickListener {
+                        if (t9Grid != isT9) {
+                            t9Grid = isT9
+                            renderChips()
+                            renderGrid()
+                        }
+                    }
+                }
+                chipsRow.addView(
+                    chip,
+                    LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                        .apply { setMargins(dp(2), 0, dp(2), 0) }
+                )
+            }
+        }
+
+        val clearBtn = TextView(this).apply {
+            text = "清空全部手势"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setTextColor(getColor(R.color.text_secondary))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 8f * d
+                setColor(getColor(R.color.key_special))
+                setStroke(maxOf(1, dp(1)), getColor(R.color.panel_stroke))
+            }
+            setOnClickListener {
+                updateConfig(
+                    currentConfig.copy(keyBindings = GesturePresets.defaultBindings()),
+                    markCustom = true
+                )
+                renderGrid()
+                toast("已清空全部手势")
+            }
+        }
+
+        root.addView(chipsRow)
+        root.addView(hint)
+        root.addView(grid)
+        root.addView(
+            clearBtn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(0, dp(8), 0, dp(2)) }
+        )
+        renderGrid()
+        renderChips()
+
+        AlertDialog.Builder(this)
+            .setTitle("✨ 键位与四向手势编辑")
+            .setView(ScrollView(this).apply { addView(root) })
+            .setPositiveButton("完成", null)
+            .show()
+    }
+
+    private fun showSingleKeyBindingDialog(tag: String, displayLabel: String, onChanged: () -> Unit) {
+        val d = resources.displayMetrics.density
+        val dirLabels = listOf("up" to "↑ 上滑", "down" to "↓ 下滑", "left" to "← 左滑", "right" to "→ 右滑")
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(10), dp(18), dp(4))
+        }
+        val rows = HashMap<String, TextView>()
+        fun currentActions(): SwipeActions = currentConfig.keyBindings[tag] ?: SwipeActions()
+        fun refreshRows() {
+            val acts = currentActions()
+            for ((dir, prefix) in dirLabels) {
+                rows[dir]?.text = "$prefix：${gestureActionLabel(acts.get(dir))}"
+            }
+        }
+        for ((dir, _) in dirLabels) {
+            val row = TextView(this).apply {
+                textSize = 14f
+                setTextColor(getColor(R.color.text_primary))
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 8f * d
+                    setColor(getColor(R.color.key_special))
+                    setStroke(maxOf(1, dp(1)), getColor(R.color.panel_stroke))
+                }
+                setOnClickListener {
+                    showActionPickerDialog(currentActions().get(dir)) { newAction ->
+                        val acts = currentActions().withDir(dir, newAction)
+                        val updated = currentConfig.keyBindings.toMutableMap()
+                        if (acts.isEmpty()) updated.remove(tag) else updated[tag] = acts
+                        updateConfig(currentConfig.copy(keyBindings = updated), markCustom = true)
+                        refreshRows()
+                        onChanged()
+                    }
+                }
+            }
+            rows[dir] = row
+            root.addView(
+                row,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { setMargins(0, 0, 0, dp(6)) }
+            )
+        }
+        refreshRows()
+        AlertDialog.Builder(this)
+            .setTitle("键位手势：$displayLabel")
+            .setView(root)
+            .setPositiveButton("完成", null)
+            .show()
+    }
+
+    private fun showActionPickerDialog(current: String, onPick: (String) -> Unit) {
+        val labels = arrayOf("默认/无", "重输", "符号面板", "表情面板", "中/En", "9/26键", "删除", "回车")
+        val values = arrayOf(
+            "", "act:clear", "act:symbols", "act:emoji",
+            "act:mode", "act:layout", "act:backspace", "act:enter"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("选择滑动动作（当前：${gestureActionLabel(current)}）")
+            .setItems(labels) { _, which -> onPick(values[which]) }
+            .setNeutralButton("自定义字符/短语") { _, _ ->
+                val input = EditText(this).apply {
+                    setText(if (current.startsWith("text:")) current.substring(5) else "")
+                    hint = "输入要上屏的字符或短语"
+                    setPadding(dp(16), dp(12), dp(16), dp(12))
+                }
+                AlertDialog.Builder(this)
+                    .setTitle("自定义滑动输入")
+                    .setView(input)
+                    .setPositiveButton("确定") { _, _ ->
+                        val v = input.text?.toString()?.trim().orEmpty()
+                        if (v.isNotEmpty()) onPick("text:$v")
+                    }
+                    .setNegativeButton("取消", null)
+                    .show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun showExportDialog() {

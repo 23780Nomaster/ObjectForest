@@ -10,6 +10,31 @@ import android.graphics.drawable.RippleDrawable
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class SwipeActions(
+    val up: String = "",
+    val down: String = "",
+    val left: String = "",
+    val right: String = ""
+) {
+    fun isEmpty(): Boolean = up.isEmpty() && down.isEmpty() && left.isEmpty() && right.isEmpty()
+
+    fun get(dir: String): String = when (dir) {
+        "up" -> up
+        "down" -> down
+        "left" -> left
+        "right" -> right
+        else -> ""
+    }
+
+    fun withDir(dir: String, value: String): SwipeActions = when (dir) {
+        "up" -> copy(up = value)
+        "down" -> copy(down = value)
+        "left" -> copy(left = value)
+        "right" -> copy(right = value)
+        else -> this
+    }
+}
+
 /**
  * Single source of truth for ObjectForest Android keyboard appearance & modular layout.
  * Serialized to JSON in SharedPreferences and importable/exportable for community sharing.
@@ -46,7 +71,10 @@ data class KeyboardConfig(
     val popupPreview: Boolean = true,
     val memoryHalfLifeDays: Int = 30,           // 3 | 7 | 30 | 90 | 365
     val memoryMinCount: Int = 1,                // 1 | 2 | 3 (anti-typo threshold)
-    val quickPuncts: List<String> = DEFAULT_QUICK_PUNCTS
+    val quickPuncts: List<String> = DEFAULT_QUICK_PUNCTS,
+    // Module 6: Per-key 4-way swipe gestures
+    val showQuickDigitsOnSwipe: Boolean = true,
+    val keyBindings: Map<String, SwipeActions> = emptyMap()
 ) {
     val isDark: Boolean
         get() {
@@ -88,6 +116,18 @@ data class KeyboardConfig(
         o.put("memoryHalfLifeDays", memoryHalfLifeDays)
         o.put("memoryMinCount", memoryMinCount)
         o.put("quickPuncts", JSONArray(quickPuncts))
+        o.put("showQuickDigitsOnSwipe", showQuickDigitsOnSwipe)
+        val kb = JSONObject()
+        for ((tag, a) in keyBindings) {
+            if (a.isEmpty()) continue
+            val dirs = JSONObject()
+            if (a.up.isNotEmpty()) dirs.put("up", a.up)
+            if (a.down.isNotEmpty()) dirs.put("down", a.down)
+            if (a.left.isNotEmpty()) dirs.put("left", a.left)
+            if (a.right.isNotEmpty()) dirs.put("right", a.right)
+            kb.put(tag, dirs)
+        }
+        o.put("keyBindings", kb)
         return if (pretty) o.toString(2) else o.toString()
     }
 
@@ -151,7 +191,26 @@ data class KeyboardConfig(
                         if (s.isNotEmpty()) list.add(s)
                     }
                     if (list.size == 6) list else fallback.quickPuncts
-                } ?: fallback.quickPuncts
+                } ?: fallback.quickPuncts,
+                showQuickDigitsOnSwipe = o.optBoolean(
+                    "showQuickDigitsOnSwipe", fallback.showQuickDigitsOnSwipe
+                ),
+                keyBindings = o.optJSONObject("keyBindings")?.let { obj ->
+                    val map = LinkedHashMap<String, SwipeActions>()
+                    val keys = obj.keys()
+                    while (keys.hasNext()) {
+                        val tag = keys.next()
+                        val dirs = obj.optJSONObject(tag) ?: continue
+                        val acts = SwipeActions(
+                            up = dirs.optString("up", ""),
+                            down = dirs.optString("down", ""),
+                            left = dirs.optString("left", ""),
+                            right = dirs.optString("right", "")
+                        )
+                        if (!acts.isEmpty()) map[tag] = acts
+                    }
+                    map
+                } ?: fallback.keyBindings
             )
         }
     }
@@ -282,6 +341,32 @@ object KeyboardPresets {
     )
 
     fun byId(id: String): KeyboardPreset? = all.firstOrNull { it.id == id }
+}
+
+object GesturePresets {
+    fun defaultBindings(): Map<String, SwipeActions> = emptyMap()
+
+    fun geekBindings(): Map<String, SwipeActions> {
+        val map = LinkedHashMap<String, SwipeActions>()
+        val top = "qwertyuiop"
+        val digits = "1234567890"
+        val shifts = "!@#\$%^&*()"
+        for (i in top.indices) {
+            map["letter:${top[i]}"] = SwipeActions(
+                up = "text:${digits[i]}",
+                down = "text:${shifts[i]}"
+            )
+        }
+        map["letter:a"] = SwipeActions(left = "text:，", right = "text:。")
+        map["letter:s"] = SwipeActions(left = "text:？", right = "text:！")
+        map["letter:d"] = SwipeActions(left = "text:、", right = "text:：")
+        map["letter:f"] = SwipeActions(left = "text:“”", right = "text:（）")
+        map["letter:z"] = SwipeActions(left = "text:（", right = "text:）")
+        map["letter:x"] = SwipeActions(left = "text:《", right = "text:》")
+        map["letter:c"] = SwipeActions(left = "text:“", right = "text:”")
+        map["letter:v"] = SwipeActions(left = "text:…", right = "text:—")
+        return map
+    }
 }
 
 object KeyboardConfigStore {
