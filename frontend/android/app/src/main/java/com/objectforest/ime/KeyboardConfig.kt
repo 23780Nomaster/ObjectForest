@@ -332,7 +332,7 @@ object KeyboardPresets {
     )
 
     val all: List<KeyboardPreset> = listOf(
-        KeyboardPreset("forest", "森林青", "品牌专属 · 描边", forest),
+        KeyboardPreset("forest", "野草青", "品牌专属 · 描边", forest),
         KeyboardPreset("gboard_dark", "Gboard 暗夜", "扁平 · 胶囊", gboardDark),
         KeyboardPreset("gboard_light", "Gboard 浅色", "纯净 · 立体", gboardLight),
         KeyboardPreset("ios_light", "苹果/微信", "留白 · 立体", iosLight),

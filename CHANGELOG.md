@@ -1,4 +1,4 @@
-# 更新日志 (Changelog)
+# 更新日志 (Changelog) — 代号：野草 (Codename: Wildgrass / ObjectForest)
 
 所有面向用户的重大变更都会记录在此文件中。
 

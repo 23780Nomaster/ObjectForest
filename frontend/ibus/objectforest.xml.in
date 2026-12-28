@@ -2,7 +2,7 @@
 <!-- ObjectForest IBus component (rendered by install.sh) -->
 <component>
     <name>org.freedesktop.IBus.ObjectForest</name>
-    <description>ObjectForest Component</description>
+    <description>代号：野草 / Wildgrass Component</description>
     <exec>@EXEC_PATH@ --ibus</exec>
     <version>0.1.0</version>
     <author>ObjectForest Developers</author>
@@ -17,8 +17,8 @@
     <engines>
         <engine>
             <name>objectforest</name>
-            <longname>ObjectForest</longname>
-            <description>Offline neural Chinese Pinyin IME (Qwen3-arch)</description>
+            <longname>代号：野草</longname>
+            <description>高适应 · 分布式 · 去中心化 离线神经中文拼音输入法 (Qwen3-arch)</description>
             <language>zh</language>
             <license>MITNC-1.1</license>
             <author>ObjectForest Developers</author>

@@ -27,9 +27,20 @@ class MainActivity : Activity() {
     private lateinit var tvImeState: TextView
     private lateinit var progressEngine: ProgressBar
     private lateinit var tvEngineStatus: TextView
+    private lateinit var mainScroll: ScrollView
+    private lateinit var tabBar: LinearLayout
     private lateinit var previewContainer: LinearLayout
+    private lateinit var previewContainerLayout: LinearLayout
     private lateinit var presetBar: LinearLayout
-    private lateinit var configContainer: LinearLayout
+    private lateinit var contMaterial: LinearLayout
+    private lateinit var contSize: LinearLayout
+    private lateinit var contLayout: LinearLayout
+    private lateinit var contGesture: LinearLayout
+    private lateinit var contFeedback: LinearLayout
+    private lateinit var contMemory: LinearLayout
+    private val tabLabels = mutableListOf<TextView>()
+    private val tabIndicators = mutableListOf<View>()
+    private var panels: List<View> = emptyList()
 
     private var currentConfig: KeyboardConfig = KeyboardPresets.gboardDark
 
@@ -44,9 +55,25 @@ class MainActivity : Activity() {
         tvImeState = findViewById(R.id.tvImeState)
         progressEngine = findViewById(R.id.progressEngine)
         tvEngineStatus = findViewById(R.id.tvEngineStatus)
+        mainScroll = findViewById(R.id.mainScroll)
+        tabBar = findViewById(R.id.tabBar)
         previewContainer = findViewById(R.id.previewContainer)
+        previewContainerLayout = findViewById(R.id.previewContainerLayout)
         presetBar = findViewById(R.id.presetBar)
-        configContainer = findViewById(R.id.configContainer)
+        contMaterial = findViewById(R.id.contMaterial)
+        contSize = findViewById(R.id.contSize)
+        contLayout = findViewById(R.id.contLayout)
+        contGesture = findViewById(R.id.contGesture)
+        contFeedback = findViewById(R.id.contFeedback)
+        contMemory = findViewById(R.id.contMemory)
+        panels = listOf(
+            findViewById(R.id.panelHome),
+            findViewById(R.id.panelAppearance),
+            findViewById(R.id.panelLayout),
+            findViewById(R.id.panelBehavior)
+        )
+        setupTabs()
+        setupCollapsibleCards()
 
         findViewById<View>(R.id.btnEnable).setOnClickListener {
             try {
@@ -89,12 +116,92 @@ class MainActivity : Activity() {
         ModelAssetManager.removeListener(assetListener)
     }
 
+    // ---- 4-tab navigation & collapsible cards -------------------------------
+
+    private fun setupTabs() {
+        val d = resources.displayMetrics.density
+        val labels = listOf("首页", "外观", "键位", "习惯")
+        for ((i, label) in labels.withIndex()) {
+            val tab = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(0, dp(8), 0, 0)
+                isClickable = true
+                layoutParams = LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                )
+            }
+            tab.addView(
+                TextView(this).apply {
+                    text = label
+                    textSize = 14f
+                    gravity = Gravity.CENTER
+                    setTextColor(getColor(R.color.text_secondary))
+                }
+            )
+            tab.addView(
+                View(this).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = 2f * d
+                        setColor(getColor(R.color.accent))
+                    }
+                    layoutParams = LinearLayout.LayoutParams(dp(28), dp(3)).apply {
+                        topMargin = dp(6)
+                    }
+                }
+            )
+            tab.setOnClickListener { selectTab(i) }
+            tabBar.addView(tab)
+            tabLabels.add(tab.getChildAt(0) as TextView)
+            tabIndicators.add(tab.getChildAt(1))
+        }
+        selectTab(0)
+    }
+
+    private fun selectTab(index: Int) {
+        panels.forEachIndexed { i, panel ->
+            panel.visibility = if (i == index) View.VISIBLE else View.GONE
+        }
+        tabLabels.forEachIndexed { i, label ->
+            label.setTextColor(
+                getColor(if (i == index) R.color.accent else R.color.text_secondary)
+            )
+        }
+        tabIndicators.forEachIndexed { i, indicator ->
+            indicator.visibility = if (i == index) View.VISIBLE else View.INVISIBLE
+        }
+        mainScroll.scrollTo(0, 0)
+    }
+
+    private fun setupCollapsibleCards() {
+        val pairs = listOf(
+            R.id.hdrMaterial to R.id.contMaterial,
+            R.id.hdrSize to R.id.contSize,
+            R.id.hdrLayout to R.id.contLayout,
+            R.id.hdrGesture to R.id.contGesture,
+            R.id.hdrFeedback to R.id.contFeedback,
+            R.id.hdrMemory to R.id.contMemory,
+            R.id.hdrBackup to R.id.contBackup
+        )
+        for ((headerId, contentId) in pairs) {
+            val header = findViewById<TextView>(headerId)
+            val content = findViewById<View>(contentId)
+            val title = header.text.toString().removePrefix("▾ ").trim()
+            header.setOnClickListener {
+                val collapse = content.visibility == View.VISIBLE
+                content.visibility = if (collapse) View.GONE else View.VISIBLE
+                header.text = (if (collapse) "▸ " else "▾ ") + title
+            }
+        }
+    }
+
     private fun refreshImeState() {
         val enabled = isOurImeEnabled()
         val selected = isOurImeSelected()
         tvImeState.text = when {
             selected -> "状态：已启用，并设为当前输入法"
-            enabled -> "状态：已启用，请点击“切换输入法”选择 ObjectForest"
+            enabled -> "状态：已启用，请点击“切换输入法”选择 代号：野草"
             else -> "状态：未启用，请先点击“启用输入法”"
         }
     }
@@ -190,10 +297,15 @@ class MainActivity : Activity() {
     }
 
     private fun renderPreview() {
+        renderPreviewInto(previewContainer)
+        renderPreviewInto(previewContainerLayout)
+    }
+
+    private fun renderPreviewInto(container: LinearLayout) {
         val cfg = currentConfig
         val d = resources.displayMetrics.density
-        previewContainer.removeAllViews()
-        previewContainer.background = GradientDrawable().apply {
+        container.removeAllViews()
+        container.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 12f * d
             setColor(cfg.bgColor)
@@ -216,13 +328,13 @@ class MainActivity : Activity() {
         }
         tbRow.addView(
             previewPill(
-                d, cfg, "森林", cfg.candPrimaryBgColor, cfg.textPrimary,
+                d, cfg, "野草", cfg.candPrimaryBgColor, cfg.textPrimary,
                 if (cfg.keyStyle == KeyboardConfig.STYLE_OUTLINED) cfg.accentColor else null
             )
         )
         tbRow.addView(previewPill(d, cfg, "输入法", cfg.candBgColor, cfg.textSecondary, null))
         tbRow.addView(previewPill(d, cfg, "模板", cfg.candBgColor, cfg.textSecondary, null))
-        previewContainer.addView(tbRow)
+        container.addView(tbRow)
 
         val gap = dp(cfg.keyGapDp)
         if (cfg.showNumberRow) {
@@ -232,7 +344,7 @@ class MainActivity : Activity() {
                     previewKey(d, cfg, digit.toString(), cfg.keyColor, cfg.textPrimary, 10f, gap)
                 )
             }
-            previewContainer.addView(
+            container.addView(
                 numRow,
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(22))
             )
@@ -255,7 +367,7 @@ class MainActivity : Activity() {
                     previewKey(d, cfg, "⌫", cfg.keySpecialColor, cfg.textSecondary, 10f, gap, 1.3f)
                 )
             }
-            previewContainer.addView(
+            container.addView(
                 row,
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(28))
             )
@@ -265,13 +377,13 @@ class MainActivity : Activity() {
         bottom.addView(previewKey(d, cfg, "符", cfg.keySpecialColor, cfg.textSecondary, 9f, gap, 1f))
         bottom.addView(previewKey(d, cfg, "空格", cfg.accentColor, Color.WHITE, 9f, gap, 3f))
         bottom.addView(previewKey(d, cfg, "⏎", cfg.accentColor, Color.WHITE, 10f, gap, 1f))
-        previewContainer.addView(
+        container.addView(
             bottom,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(26))
         )
 
         val stripLabel = if (cfg.t9StripPosition == KeyboardConfig.STRIP_LEFT) "9键左侧竖栏" else "9键下方横排"
-        previewContainer.addView(
+        container.addView(
             TextView(this).apply {
                 text = "实时预览 · 高度 ${cfg.keyboardHeightDp}dp · 圆角 ${cfg.cornerRadiusDp}dp · $stripLabel"
                 textSize = 10f
@@ -323,64 +435,60 @@ class MainActivity : Activity() {
     }
 
     private fun rebuildConfigControls() {
-        configContainer.removeAllViews()
+        for (c in listOf(contMaterial, contSize, contLayout, contGesture, contFeedback, contMemory)) {
+            c.removeAllViews()
+        }
 
+        // 外观 · 材质与形状
         addSegmentedRow(
+            contMaterial,
             "键帽风格",
             listOf("flat" to "扁平", "outlined" to "描边", "elevated" to "立体"),
             currentConfig.keyStyle
         ) { v -> updateConfig(currentConfig.copy(keyStyle = v), markCustom = true) }
-
-        addSeekRow("圆角半径", currentConfig.cornerRadiusDp, 0, 18, "dp") { v ->
+        addSeekRow(contMaterial, "圆角半径", currentConfig.cornerRadiusDp, 0, 18, "dp") { v ->
             updateConfig(currentConfig.copy(cornerRadiusDp = v), markCustom = true)
         }
-        addSeekRow("键盘高度", currentConfig.keyboardHeightDp, 186, 270, "dp") { v ->
-            updateConfig(currentConfig.copy(keyboardHeightDp = v), markCustom = true)
-        }
-        addSeekRow("按键间距", currentConfig.keyGapDp, 1, 6, "dp") { v ->
+        addSeekRow(contMaterial, "按键间距", currentConfig.keyGapDp, 1, 6, "dp") { v ->
             updateConfig(currentConfig.copy(keyGapDp = v), markCustom = true)
         }
-        addSeekRow("键帽字号", currentConfig.keyTextSizeSp, 15, 24, "sp") { v ->
+
+        // 外观 · 尺寸与字体
+        addSeekRow(contSize, "键盘高度", currentConfig.keyboardHeightDp, 186, 270, "dp") { v ->
+            updateConfig(currentConfig.copy(keyboardHeightDp = v), markCustom = true)
+        }
+        addSeekRow(contSize, "键帽字号", currentConfig.keyTextSizeSp, 15, 24, "sp") { v ->
             updateConfig(currentConfig.copy(keyTextSizeSp = v), markCustom = true)
         }
-        addSeekRow("候选字号", currentConfig.candidateTextSizeSp, 15, 24, "sp") { v ->
+        addSeekRow(contSize, "候选字号", currentConfig.candidateTextSizeSp, 15, 24, "sp") { v ->
             updateConfig(currentConfig.copy(candidateTextSizeSp = v), markCustom = true)
         }
-
         addSegmentedRow(
+            contSize,
             "展开网格列数",
             listOf("3" to "3列", "4" to "4列", "5" to "5列"),
             currentConfig.gridColumns.toString()
         ) { v -> updateConfig(currentConfig.copy(gridColumns = v.toInt()), markCustom = true) }
 
+        // 键位 · 布局结构
         addSegmentedRow(
+            contLayout,
             "九键拼音条",
             listOf(KeyboardConfig.STRIP_BELOW to "下方横排", KeyboardConfig.STRIP_LEFT to "左侧竖栏"),
             currentConfig.t9StripPosition
         ) { v -> updateConfig(currentConfig.copy(t9StripPosition = v), markCustom = true) }
-
-        addSegmentedRow(
-            "震动反馈",
-            listOf("0" to "关", "1" to "轻", "2" to "中", "3" to "强"),
-            currentConfig.hapticStrength.toString()
-        ) { v -> updateConfig(currentConfig.copy(hapticStrength = v.toInt()), markCustom = true) }
-
-        addSwitchRow("26 键顶部数字行 (1–0)", currentConfig.showNumberRow) { on ->
+        addSwitchRow(contLayout, "26 键顶部数字行 (1–0)", currentConfig.showNumberRow) { on ->
             updateConfig(currentConfig.copy(showNumberRow = on), markCustom = true)
         }
-        addSwitchRow("工具栏显示 9/26 键按钮", currentConfig.showLayoutBtn) { on ->
+        addSwitchRow(contLayout, "工具栏显示 9/26 键按钮", currentConfig.showLayoutBtn) { on ->
             updateConfig(currentConfig.copy(showLayoutBtn = on), markCustom = true)
         }
-        addSwitchRow("工具栏显示 v / u 快捷按钮", currentConfig.showVuButtons) { on ->
+        addSwitchRow(contLayout, "工具栏显示 v / u 快捷按钮", currentConfig.showVuButtons) { on ->
             updateConfig(currentConfig.copy(showVuButtons = on), markCustom = true)
         }
-        addSwitchRow("按键声音（跟随系统音量）", currentConfig.soundEnabled) { on ->
-            updateConfig(currentConfig.copy(soundEnabled = on), markCustom = true)
-        }
-        addSwitchRow("26 键按键气泡预览", currentConfig.popupPreview) { on ->
-            updateConfig(currentConfig.copy(popupPreview = on), markCustom = true)
-        }
-        addSwitchRow("九键上滑输入对应数字", currentConfig.showQuickDigitsOnSwipe) { on ->
+
+        // 键位 · 手势与快捷符号
+        addSwitchRow(contGesture, "九键上滑输入对应数字", currentConfig.showQuickDigitsOnSwipe) { on ->
             updateConfig(currentConfig.copy(showQuickDigitsOnSwipe = on), markCustom = true)
         }
 
@@ -411,21 +519,38 @@ class MainActivity : Activity() {
             updateConfig(currentConfig.copy(keyBindings = GesturePresets.geekBindings()), markCustom = true)
             toast("已应用极客四向预设")
         })
-        configContainer.addView(gestureRow)
+        contGesture.addView(gestureRow)
 
+        addQuickPunctSlotsEditor(contGesture)
+
+        // 习惯 · 反馈手感
         addSegmentedRow(
+            contFeedback,
+            "震动反馈",
+            listOf("0" to "关", "1" to "轻", "2" to "中", "3" to "强"),
+            currentConfig.hapticStrength.toString()
+        ) { v -> updateConfig(currentConfig.copy(hapticStrength = v.toInt()), markCustom = true) }
+        addSwitchRow(contFeedback, "按键声音（跟随系统音量）", currentConfig.soundEnabled) { on ->
+            updateConfig(currentConfig.copy(soundEnabled = on), markCustom = true)
+        }
+        addSwitchRow(contFeedback, "26 键按键气泡预览", currentConfig.popupPreview) { on ->
+            updateConfig(currentConfig.copy(popupPreview = on), markCustom = true)
+        }
+
+        // 习惯 · 词频记忆
+        addSegmentedRow(
+            contMemory,
             "记忆时长（防手误 / 长期偏好）",
             listOf("3" to "3天", "7" to "7天", "30" to "30天", "90" to "90天", "365" to "1年"),
             currentConfig.memoryHalfLifeDays.toString()
         ) { v -> updateConfig(currentConfig.copy(memoryHalfLifeDays = v.toInt()), markCustom = true) }
-
         addSegmentedRow(
+            contMemory,
             "记忆门槛（几次才记住，防手误）",
             listOf("1" to "1次即记", "2" to "2次确认", "3" to "3次常用"),
             currentConfig.memoryMinCount.toString()
         ) { v -> updateConfig(currentConfig.copy(memoryMinCount = v.toInt()), markCustom = true) }
-
-        configContainer.addView(
+        contMemory.addView(
             TextView(this).apply {
                 text = "提示：输入时【长按任意候选词】可主动「★ 置顶」为最高权重，或「忘掉」清除记忆。"
                 textSize = 11f
@@ -433,13 +558,11 @@ class MainActivity : Activity() {
                 setPadding(0, dp(4), 0, dp(2))
             }
         )
-
-        addQuickPunctSlotsEditor()
     }
 
-    private fun addQuickPunctSlotsEditor() {
+    private fun addQuickPunctSlotsEditor(parent: LinearLayout) {
         val d = resources.displayMetrics.density
-        configContainer.addView(
+        parent.addView(
             TextView(this).apply {
                 text = "1 键滑动快捷符号（点击替换对应位置）"
                 textSize = 13f
@@ -475,7 +598,7 @@ class MainActivity : Activity() {
                 }
             )
         }
-        configContainer.addView(row)
+        parent.addView(row)
     }
 
     private fun showQuickPunctPicker(slotIndex: Int) {
@@ -520,13 +643,14 @@ class MainActivity : Activity() {
     }
 
     private fun addSegmentedRow(
+        parent: LinearLayout,
         title: String,
         options: List<Pair<String, String>>,
         selected: String,
         onSelect: (String) -> Unit
     ) {
         val d = resources.displayMetrics.density
-        configContainer.addView(
+        parent.addView(
             TextView(this).apply {
                 text = title
                 textSize = 13f
@@ -563,10 +687,11 @@ class MainActivity : Activity() {
                 }
             )
         }
-        configContainer.addView(row)
+        parent.addView(row)
     }
 
     private fun addSeekRow(
+        parent: LinearLayout,
         title: String,
         value: Int,
         min: Int,
@@ -594,11 +719,16 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(sb: SeekBar?) {}
             })
         }
-        configContainer.addView(label)
-        configContainer.addView(seek)
+        parent.addView(label)
+        parent.addView(seek)
     }
 
-    private fun addSwitchRow(title: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
+    private fun addSwitchRow(
+        parent: LinearLayout,
+        title: String,
+        checked: Boolean,
+        onToggle: (Boolean) -> Unit
+    ) {
         val sw = Switch(this).apply {
             text = title
             textSize = 13f
@@ -607,7 +737,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(6), 0, dp(6))
             setOnCheckedChangeListener { _, isChecked -> onToggle(isChecked) }
         }
-        configContainer.addView(sw)
+        parent.addView(sw)
     }
 
     // ---- Per-key 4-way swipe gesture editor -------------------------------
@@ -858,7 +988,7 @@ class MainActivity : Activity() {
     private fun showExportDialog() {
         val json = currentConfig.toJsonString(pretty = true)
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.setPrimaryClip(ClipData.newPlainText("ObjectForestConfig", json))
+        cm?.setPrimaryClip(ClipData.newPlainText("代号：野草配置", json))
         toast("配置 JSON 已复制到剪贴板")
         val view = EditText(this).apply {
             setText(json)

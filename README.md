@@ -1,84 +1,98 @@
-# ObjectForest — 离线神经中文拼音输入法
+# 代号：野草 / Codename: Wildgrass
 
-ObjectForest 是一个 **100% 离线、隐私优先** 的 Linux 中文拼音输入法（IME）。
-核心是一个从零训练的微型语言模型（HuggingFace `Qwen3ForCausalLM` 架构，约 16–32M 参数），
-通过 C++ 推理守护进程 + 原生 IBus 前端在 Fedora GNOME 上提供毫秒级、带上下文理解的中文候选。
+> **原项目名 / Repository Slug**: `ObjectForest` · **协议 / License**: `MITNC-1.1` (MIT + No Capture License)
 
-**特性**：全拼 / 简拼 / 混合输入、长上下文消歧（最多 64 字上文）、QWERTY 错键容错、中英混输、
-单字符 Tokenizer（8192 词表，每个按键 100% 复用 KV Cache）。
+一个 **100% 离线**、基于从零训练的 **Qwen3 架构小语言模型（32.39M）** 构建的中文拼音输入法，同时覆盖 **Linux 原生 IBus** 与 **Android `arm64-v8a` 一体化 APK**。
 
-## 架构
+A **100% offline** Chinese Pinyin IME powered by a from-scratch **Qwen3-architecture small language model (32.39M)**, targeting both **Linux (native IBus)** and **Android (`arm64-v8a` all-in-one APK)**.
 
-```
-┌──────────────────────────┐   AF_UNIX socket    ┌──────────────────────────────┐
-│  frontend/ibus/main.py   │   (行分隔 JSON)      │  engine/build/               │
-│  IBus.Engine 前端         │◄──────────────────►│  objectforest-daemon (C++17) │
-│  · IMEState 状态机        │  ping/query/commit/ │  · llama.cpp KV-Cache 前缀复用 │
-│  · DaemonClient 自动拉起   │  reset             │  · Beam Search 解码           │
-│  · 候选栏 / 预编辑渲染      │                     │  · 词库 Trie + SQLite 用户词典 │
-└──────────────────────────┘                     └──────────────────────────────┘
-```
+---
 
-## 目录结构
+## 为什么叫「野草」？ / Why "Wildgrass"?
 
-```
-├── docs/SPEC.md          # 权威技术规范（先读它）
-├── tokenizer/            # 8192 词表单字 ByteLevel BPE
-├── data/                 # rime-ice 词库解析、拼音语料合成、memmap 分片
-├── train/                # Qwen3ForCausalLM 配置、训练循环、GGUF 导出
-│   └── cloud/            # AutoDL / RTX 4090 云端训练脚本
-├── engine/               # C++17 推理守护进程（llama.cpp + Trie + SQLite）
-├── frontend/ibus/        # 原生 IBus 前端（纯 stdlib + GI，零 pip 依赖）
-├── bench/                # 评测用例与端到端基准测试
-└── artifacts/            # 生成的 tokenizer / 检查点 / GGUF 模型（已 gitignore）
-```
+输入法不应是盘踞云端、窃取草稿、强推广告的黑盒巨兽。它应当像**野草**一样：
 
-## 在 Fedora GNOME 上启用
+- **高适应性 / High Adaptability**：同一套离线核心适配桌面 26 键与手机 9/26 键；外观、材质、圆角、数字行、工具栏插槽、甚至**每个按键的上下左右四向滑动手势**都可由你自由拼接。
+- **分布性 / Distributed**：模型量化后仅 `34 MB`（`Q8_0`），每台设备独立运行完整推理与本地词库，无单点依赖、无网络延迟。
+- **去中心性 / Decentralized**：**绝不联网、绝不上报任何输入框文本**；学习词典完全存储在你自己的本地 SQLite 数据库中，记忆时长、防手误门槛、置顶与遗忘均由你掌控。
 
+---
+
+## 核心特性 / Key Features
+
+- **从零训练 Qwen3 小模型**：`base` 版本 `32.39M` 参数，在 `1.96M` 中文训练语料上训练 `15,000` 步，`val_loss` 从 `9.12` 收敛至 **`0.1989`**（最佳 **`0.1975`**）。
+- **195 万多源融合词库**：合并 `rime-ice`、`THUOCL` 11 领域、`en_dicts` 中英、`Rime-erciyuan`、`Iorest/rime-dict`，共 **`1,947,832`** 条词条 + `5,484` 行表情拼音映射。
+- **跨模式本地学习 & 记忆调控**：
+  - 9 键、26 键前缀与简拼上屏自动归并到标准全拼（SQLite `t9` / `initials` / `pinned`）。
+  - 支持配置记忆半衰期（`3天 / 7天 / 30天 / 90天 / 1年`）与防手误门槛（`1 / 2 / 3 次`），长按候选词支持 **`★ 置顶`** 或 **`忘掉`**。
+- **成熟输入体验**：
+  - 9 档混合排序 + 离线 `SurroundingText` 上下文重排（密码/PIN 输入框严格禁用上下文）。
+  - **简拼（Jianpin）**（`wsm` → `为什么`、`zts` → `整体上`）、**隔音符 `'` 分词**（`xi'an` → `西安`）。
+  - **逐级退回 & 部分上屏 + 自造词自动学习**（如 `jiaonan` 下选 `交` 保留 `nan`，拼完 `男` 自动记入 `交男`）。
+  - 单音节查询优先展示全量同音字；`v` 符号模式（**651 个符号**）/ `u` 表情搜索。
+- **九键（T9）深度重构**：
+  - 位置束搜索 DP（负对数概率，`kBeamWidth=24`），长句不卡顿不白板。
+  - **左侧常驻竖栏**：空闲时为高频标点快捷列（`，。？！、…；：`），打字时严格只显示 **单音节 + 首键单字母**。
+  - **增量音节锁定**：输入 `54278` 点 `jia` 后保留 `78` 显示 `jia'78`，继续猜剩余音节。
+  - **全数字键上滑输入数字**、**`1 符` 零延迟滑动快选进阶标点（6 槽位可自定义）**、**动态「重输」键**、**9 键 `En` 智能切 26 键英文**。
+- **Android 模块化外观与手势定制**：
+  - 简洁的 **4 Tab 一级菜单 + 可折叠二级卡片**（`首页 / 外观 / 键位 / 习惯`）。
+  - 内置 **6 套预设模板**（`野草青`、`Gboard 暗夜`、`Gboard 浅色`、`苹果/微信`、`搜狗经典`、`OLED 极客`）与 **实时预览小键盘**。
+  - **可视化单键四向滑动编辑器**：`9 键` / `26 键` 任意键可独立绑定 `↑ / ↓ / ← / →` 动作或任意文本，内置 **`极客四向预设`**，支持 **JSON 一键导出/导入**。
+  - **全量表情面板**（长按 `🌐` 呼出）：9 大精选分类（`1,245` 个）+ `全部`（`1,800` 个去重表情，懒加载），支持点 `🔍 搜索` 临时呼出键盘搜索表情。
+
+---
+
+## 下载与快速开始 / Download & Quick Start
+
+### Android (`arm64-v8a` 一体化 APK)
+- **最新开箱即用安装包**：前往 [Releases `v0.2.0`](https://github.com/23780Nomaster/ObjectForest/releases/tag/v0.2.0) 下载 **`ObjectForest-v0.2.0-arm64.apk`**（约 `68.1 MB`，已内置 `Q8_0` 模型 + 195 万词库 + 1,800 去重表情，满足 16 KB ELF 页对齐）。
+- 模型 / 词库 / Tokenizer 独立文件见 [Releases `v0.1.0`](https://github.com/23780Nomaster/ObjectForest/releases/tag/v0.1.0)。
+- 注：当前发布包为 debug 签名，部分系统（如 OriginOS）首次安装会提示一次“可调试应用”，点击确认即可正常使用。
+
+### Linux (Fedora / GNOME Wayland IBus)
 ```bash
-# 1. 构建 C++ 守护进程（依赖 cmake/ninja/g++/sqlite3，llama.cpp 需先构建）
-cmake -S engine -B engine/build && cmake --build engine/build
+# 1. 编译 C++ 推理引擎并运行单测
+cmake -B engine/build -S engine -DCMAKE_BUILD_TYPE=Release
+cmake --build engine/build -j
+ctest --test-dir engine/build --output-on-failure
 
-# 2. 安装 IBus 组件（渲染 XML 到 /usr/share/ibus/component/ 并刷新缓存）
-bash frontend/ibus/install.sh            # 需要 root（自动 sudo）
-bash frontend/ibus/install.sh --dry-run  # 无需 root 预览
-
-# 3. 重启 IBus 后在「设置 → 键盘 → 输入源」中添加「中文 → ObjectForest」
-ibus restart
+# 2. 启动守护进程并注册 IBus 引擎
+./engine/build/objectforest-daemon \
+  --model artifacts/models/objectforest-base-q8_0.gguf \
+  --lexicon data/lexicon.tsv
 ```
+（完整从零复现步骤见下方重构文档。）
 
-模型文件放在 `artifacts/models/objectforest-smoke-q8_0.gguf`（或 `objectforest-q8_0.gguf`），
-前端在打字时若发现守护进程未运行会自动拉起（无模型时自动降级为词库模式）。
+---
 
-常用按键：`a-z`/`'` 组拼音 · `空格` 上屏首选 · `1-5` 选候选 · `-`/`=`/`PgUp`/`PgDn` 翻页 ·
-`↑`/`↓` 移动高亮 · `回车` 上屏原始拼音 · `Esc` 取消 · 单击 `Shift` 切换中英文 · 中文标点自动转换（含智能引号）。
+## 版本更新记录 / Version History
 
-## 云端 GPU 训练（AutoDL / RTX 4090）
+详细记录见 [CHANGELOG.md](CHANGELOG.md)。
 
-```bash
-# 云端：安装依赖并启动 DDP bf16 训练 + GGUF 导出
-bash train/cloud/setup_cloud.sh          # 支持 HF_ENDPOINT=https://hf-mirror.com
-bash train/cloud/train_cloud.sh          # 产出 artifacts/checkpoint-base/ 与 .gguf
+### v0.2.0（含 `2627bca`、`fb8a89f`、`a45e5a1` 及本次分级菜单与更名）
+- 跨模式 `UserDict` 学习（`t9` / `initials` / `pinned`）、记忆时长（半衰期）与防手误门槛、长按候选词 `★ 置顶` / `忘掉`。
+- 9 档混合排序、`approx_syllables()`、简拼主链路、隔音符 `'` 精确分词、部分上屏与自造词学习、单音节同音字优先。
+- 九键位置束搜索 DP、负对数概率打分、左侧常驻标点/单音节竖栏、增量音节锁定（`a45e5a1`）、动态 `重输` 键、全数字键上滑数字、`1 符` 零延迟滑动快选（6 槽位可自定义）、9 键 `En` 智能切 26 键。
+- 模块化皮肤系统（6 套预设 + 实时预览 + JSON 导入/导出）、**`首页/外观/键位/习惯` 4 Tab 分级菜单**、**可视化四向手势编辑器**（`fb8a89f`）。
+- 全量表情面板（`1,245` 精选 + `1,800` TSV 懒加载）与 `v` 模式全量符号库（`651` 个唯一符号）；移除多余的 `u 表情` 按钮；修复 `VIBRATE` 权限导致的震动失效。
+- 品牌显示名称全面更新为 **「代号：野草 / Codename: Wildgrass」**。
 
-# 本地：把训练好的 .gguf 放到模型目录即可被前端自动加载
-scp cloud:/path/to/objectforest-q8_0.gguf artifacts/models/
-```
+### v0.1.0
+- 首个公开版本：Qwen3 架构小模型（`base` 32.39M）云端训练与 `Q8_0` GGUF 量化导出。
+- 1,947,832 条多源词库 + `v`/`u` 模式 + Linux 原生 IBus 前端 + Android `arm64-v8a` APK（16 KB ELF 页对齐）。
+- 协议切换为 `MITNC-1.1`。
 
-## 基准测试与单元测试
+---
 
-```bash
-# 前端逻辑单元测试（系统 python3，无需 IBus 守护进程）
-/usr/bin/python3 frontend/ibus/test_ibus_logic.py
+## 从零重构指南 / Rebuild From Scratch
 
-# 端到端基准：先启动守护进程，再跑 bench/eval_cases.jsonl（131 条用例）
-engine/build/objectforest-daemon --model artifacts/models/objectforest-q8_0.gguf \
-    --lexicon data/lexicon.tsv &
-.venv/bin/python bench/run_bench.py --output bench/result.json
+从立项、数据构建、分词器、云端训练、GGUF 导出、C++ 推理引擎、双端前端、T9 演进到**全部踩坑与避坑清单**，均已按阶段整理在独立文档中，任何开发者都可以照着从 0 重构出完整项目：
 
-# 其余模块（Python 3.12 venv）
-.venv/bin/pytest tokenizer/ data/ train/
-```
+👉 **[docs/REBUILD_GUIDE.md](docs/REBUILD_GUIDE.md)**
 
-## 许可证
+---
 
-MIT + No Capture License (MITNC-1.1 / `LicenseRef-MITNC-1.1`) — 见 [LICENSE](LICENSE)。Source-Available License (Not OSI Open Source). 第三方依赖（llama.cpp、rime-ice、THUOCL 等）遵循其各自许可证。
+## 协议 / License
+
+本项目采用 **[MITNC-1.1 (MIT + No Capture License)](LICENSE)**。

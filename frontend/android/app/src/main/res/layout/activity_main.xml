@@ -1,189 +1,372 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg"
-    android:fillViewport="true">
+    android:orientation="vertical">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="24dp">
+        android:paddingStart="24dp"
+        android:paddingTop="18dp"
+        android:paddingEnd="24dp">
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/main_title"
             android:textColor="@color/text_primary"
-            android:textSize="26sp"
+            android:textSize="24sp"
             android:textStyle="bold" />
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="2dp"
             android:text="@string/main_subtitle"
             android:textColor="@color/text_secondary"
-            android:textSize="14sp" />
-
-        <TextView
-            style="@style/Widget.ObjectForest.Section"
-            android:text="@string/section_enable" />
-
-        <TextView
-            android:id="@+id/btnEnable"
-            style="@style/Widget.ObjectForest.Button"
-            android:background="@drawable/btn_primary_background"
-            android:text="@string/btn_enable" />
-
-        <TextView
-            android:id="@+id/btnSwitch"
-            style="@style/Widget.ObjectForest.Button"
-            android:layout_marginTop="10dp"
-            android:background="@drawable/btn_secondary_background"
-            android:text="@string/btn_switch" />
-
-        <TextView
-            android:id="@+id/tvImeState"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="10dp"
-            android:text="@string/ime_state_unknown"
-            android:textColor="@color/text_muted"
-            android:textSize="13sp" />
-
-        <TextView
-            style="@style/Widget.ObjectForest.Section"
-            android:text="@string/section_engine" />
-
-        <ProgressBar
-            android:id="@+id/progressEngine"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="100"
-            android:progress="0"
-            android:progressBackgroundTint="@color/panel_stroke"
-            android:progressTint="@color/accent" />
-
-        <TextView
-            android:id="@+id/tvEngineStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/engine_status_initial"
-            android:textColor="@color/text_secondary"
-            android:textSize="13sp" />
-
-        <TextView
-            style="@style/Widget.ObjectForest.Section"
-            android:text="@string/section_try" />
-
-        <EditText
-            android:id="@+id/etTest"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:gravity="top|start"
-            android:hint="@string/test_hint"
-            android:inputType="textMultiLine"
-            android:minHeight="96dp"
-            android:background="@drawable/panel_background"
-            android:padding="14dp"
-            android:textColor="@color/text_primary"
-            android:textColorHint="@color/text_muted"
-            android:textSize="17sp" />
-
-        <TextView
-            style="@style/Widget.ObjectForest.Section"
-            android:text="外观与布局定制" />
-
-        <LinearLayout
-            android:id="@+id/previewContainer"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="8dp" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:layout_marginBottom="6dp"
-            android:text="预设模板（点选即生效）"
-            android:textColor="@color/text_secondary"
-            android:textSize="13sp" />
-
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:overScrollMode="never"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:id="@+id/presetBar"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal" />
-        </HorizontalScrollView>
-
-        <LinearLayout
-            android:id="@+id/configContainer"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:background="@drawable/panel_background"
-            android:orientation="vertical"
-            android:padding="14dp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:orientation="horizontal">
-
-            <TextView
-                android:id="@+id/btnExportJson"
-                style="@style/Widget.ObjectForest.Button"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_marginEnd="6dp"
-                android:paddingTop="10dp"
-                android:paddingBottom="10dp"
-                android:textSize="13sp"
-                android:background="@drawable/btn_secondary_background"
-                android:text="导出 JSON" />
-
-            <TextView
-                android:id="@+id/btnImportJson"
-                style="@style/Widget.ObjectForest.Button"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:layout_marginEnd="6dp"
-                android:paddingTop="10dp"
-                android:paddingBottom="10dp"
-                android:textSize="13sp"
-                android:background="@drawable/btn_secondary_background"
-                android:text="导入 JSON" />
-
-            <TextView
-                android:id="@+id/btnResetConfig"
-                style="@style/Widget.ObjectForest.Button"
-                android:layout_width="0dp"
-                android:layout_weight="1"
-                android:paddingTop="10dp"
-                android:paddingBottom="10dp"
-                android:textSize="13sp"
-                android:background="@drawable/btn_secondary_background"
-                android:text="恢复默认" />
-        </LinearLayout>
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="18dp"
-            android:text="@string/footer_note"
-            android:textColor="@color/text_muted"
             android:textSize="12sp" />
     </LinearLayout>
-</ScrollView>
+
+    <LinearLayout
+        android:id="@+id/tabBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp" />
+
+    <ScrollView
+        android:id="@+id/mainScroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="24dp"
+            android:paddingTop="2dp"
+            android:paddingEnd="24dp"
+            android:paddingBottom="24dp">
+
+            <!-- ===== 首页 ===== -->
+            <LinearLayout
+                android:id="@+id/panelHome"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <LinearLayout style="@style/Widget.ObjectForest.Card">
+
+                    <TextView
+                        style="@style/Widget.ObjectForest.CardTitle"
+                        android:text="@string/section_enable" />
+
+                    <TextView
+                        android:id="@+id/btnEnable"
+                        style="@style/Widget.ObjectForest.Button"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/btn_primary_background"
+                        android:text="@string/btn_enable" />
+
+                    <TextView
+                        android:id="@+id/btnSwitch"
+                        style="@style/Widget.ObjectForest.Button"
+                        android:layout_marginTop="10dp"
+                        android:background="@drawable/btn_secondary_background"
+                        android:text="@string/btn_switch" />
+
+                    <TextView
+                        android:id="@+id/tvImeState"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="@string/ime_state_unknown"
+                        android:textColor="@color/text_muted"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/Widget.ObjectForest.Card">
+
+                    <TextView
+                        style="@style/Widget.ObjectForest.CardTitle"
+                        android:text="@string/section_engine" />
+
+                    <ProgressBar
+                        android:id="@+id/progressEngine"
+                        style="?android:attr/progressBarStyleHorizontal"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:max="100"
+                        android:progress="0"
+                        android:progressBackgroundTint="@color/panel_stroke"
+                        android:progressTint="@color/accent" />
+
+                    <TextView
+                        android:id="@+id/tvEngineStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/engine_status_initial"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/Widget.ObjectForest.Card">
+
+                    <TextView
+                        style="@style/Widget.ObjectForest.CardTitle"
+                        android:text="@string/section_try" />
+
+                    <EditText
+                        android:id="@+id/etTest"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/panel_background"
+                        android:gravity="top|start"
+                        android:hint="@string/test_hint"
+                        android:inputType="textMultiLine"
+                        android:minHeight="96dp"
+                        android:padding="14dp"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="17sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="@string/footer_note"
+                    android:textColor="@color/text_muted"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <!-- ===== 外观 ===== -->
+            <LinearLayout
+                android:id="@+id/panelAppearance"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout style="@style/Widget.ObjectForest.Card">
+
+                    <TextView
+                        style="@style/Widget.ObjectForest.CardTitle"
+                        android:text="实时预览" />
+
+                    <LinearLayout
+                        android:id="@+id/previewContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="vertical"
+                        android:padding="8dp" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/Widget.ObjectForest.Card">
+
+                    <TextView
+                        style="@style/Widget.ObjectForest.CardTitle"
+                        android:text="预设模板（点选即生效）" />
+
+                    <HorizontalScrollView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:overScrollMode="never"
+                        android:scrollbars="none">
+
+                        <LinearLayout
+                            android:id="@+id/presetBar"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+                </LinearLayout>
+
+                <LinearLayout style="@style/Widget.ObjectForest.Card">
+
+                    <TextView
+                        android:id="@+id/hdrMaterial"
+                        style="@style/Widget.ObjectForest.CardHeader"
+                        android:text="▾ 材质与形状" />
+
+                    <LinearLayout
+                        android:id="@+id/contMaterial"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/Widget.ObjectForest.Card">
+
+                    <TextView
+                        android:id="@+id/hdrSize"
+                        style="@style/Widget.ObjectForest.CardHeader"
+                        android:text="▾ 尺寸与字体" />
+
+                    <LinearLayout
+                        android:id="@+id/contSize"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- ===== 键位 ===== -->
+            <LinearLayout
+                android:id="@+id/panelLayout"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout style="@style/Widget.ObjectForest.Card">
+
+                    <TextView
+                        style="@style/Widget.ObjectForest.CardTitle"
+                        android:text="实时预览" />
+
+                    <LinearLayout
+                        android:id="@+id/previewContainerLayout"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:orientation="vertical"
+                        android:padding="8dp" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/Widget.ObjectForest.Card">
+
+                    <TextView
+                        android:id="@+id/hdrLayout"
+                        style="@style/Widget.ObjectForest.CardHeader"
+                        android:text="▾ 布局结构" />
+
+                    <LinearLayout
+                        android:id="@+id/contLayout"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/Widget.ObjectForest.Card">
+
+                    <TextView
+                        android:id="@+id/hdrGesture"
+                        style="@style/Widget.ObjectForest.CardHeader"
+                        android:text="▾ 手势与快捷符号" />
+
+                    <LinearLayout
+                        android:id="@+id/contGesture"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- ===== 习惯 ===== -->
+            <LinearLayout
+                android:id="@+id/panelBehavior"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout style="@style/Widget.ObjectForest.Card">
+
+                    <TextView
+                        android:id="@+id/hdrFeedback"
+                        style="@style/Widget.ObjectForest.CardHeader"
+                        android:text="▾ 反馈手感" />
+
+                    <LinearLayout
+                        android:id="@+id/contFeedback"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/Widget.ObjectForest.Card">
+
+                    <TextView
+                        android:id="@+id/hdrMemory"
+                        style="@style/Widget.ObjectForest.CardHeader"
+                        android:text="▾ 词频记忆" />
+
+                    <LinearLayout
+                        android:id="@+id/contMemory"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/Widget.ObjectForest.Card">
+
+                    <TextView
+                        android:id="@+id/hdrBackup"
+                        style="@style/Widget.ObjectForest.CardHeader"
+                        android:text="▾ 配置备份" />
+
+                    <LinearLayout
+                        android:id="@+id/contBackup"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/btnExportJson"
+                                style="@style/Widget.ObjectForest.Button"
+                                android:layout_width="0dp"
+                                android:layout_weight="1"
+                                android:layout_marginEnd="6dp"
+                                android:paddingTop="10dp"
+                                android:paddingBottom="10dp"
+                                android:textSize="13sp"
+                                android:background="@drawable/btn_secondary_background"
+                                android:text="导出 JSON" />
+
+                            <TextView
+                                android:id="@+id/btnImportJson"
+                                style="@style/Widget.ObjectForest.Button"
+                                android:layout_width="0dp"
+                                android:layout_weight="1"
+                                android:layout_marginEnd="6dp"
+                                android:paddingTop="10dp"
+                                android:paddingBottom="10dp"
+                                android:textSize="13sp"
+                                android:background="@drawable/btn_secondary_background"
+                                android:text="导入 JSON" />
+
+                            <TextView
+                                android:id="@+id/btnResetConfig"
+                                style="@style/Widget.ObjectForest.Button"
+                                android:layout_width="0dp"
+                                android:layout_weight="1"
+                                android:paddingTop="10dp"
+                                android:paddingBottom="10dp"
+                                android:textSize="13sp"
+                                android:background="@drawable/btn_secondary_background"
+                                android:text="恢复默认" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+        </FrameLayout>
+    </ScrollView>
+</LinearLayout>
