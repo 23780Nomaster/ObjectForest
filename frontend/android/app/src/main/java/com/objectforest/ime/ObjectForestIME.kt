@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -45,6 +46,7 @@ class ObjectForestIME : InputMethodService() {
         const val BACKSPACE_REPEAT_DELAY_MS = 420L
         const val BACKSPACE_REPEAT_INTERVAL_MS = 60L
         const val EMOJI_PAGE = 300
+        const val COMMIT_FEEDBACK_WINDOW_MS = 5000L
 
         val PUNCT_CN = mapOf(
             ',' to "，", '.' to "。", '?' to "？", '!' to "！", ';' to "；", ':' to "：",
@@ -144,6 +146,13 @@ class ObjectForestIME : InputMethodService() {
     private var quoteOpenSingle = false
     private var quoteOpenDouble = false
     private var backspaceRepeat: Runnable? = null
+    private var lastCommitPinyin = ""
+    private var lastCommitText = ""
+    private var lastCommitTimeMs = 0L
+    private var lastCommitNegRecorded = false
+    private var lastPunctType = ""
+    private var lastPunctAppId = ""
+    private var lastPunctTimeMs = 0L
 
     private val engineListener: (EngineStatus) -> Unit = { status -> onEngineStatus(status) }
 
@@ -542,6 +551,7 @@ class ObjectForestIME : InputMethodService() {
     }
 
     private fun onEngineStatus(status: EngineStatus) {
+        if (status.ready) EngineBridge.setFuzzyFlags(config.fuzzyFlags)
         if (!viewReady) return
         if (status.ready) {
             if (isComposing()) requestQuery()
@@ -767,9 +777,43 @@ class ObjectForestIME : InputMethodService() {
     }
 
     private fun deleteOneChar() {
+        val now = SystemClock.elapsedRealtime()
+        if (!lastCommitNegRecorded && lastCommitText.isNotEmpty() &&
+            now - lastCommitTimeMs in 0..COMMIT_FEEDBACK_WINDOW_MS
+        ) {
+            lastCommitNegRecorded = true
+            val py = lastCommitPinyin
+            val word = lastCommitText
+            runBackground { EngineBridge.recordNegative(py, word) }
+        }
+        if (lastPunctType.isNotEmpty() && now - lastPunctTimeMs in 0..COMMIT_FEEDBACK_WINDOW_MS) {
+            val ptype = lastPunctType
+            val pkg = lastPunctAppId
+            lastPunctType = ""
+            runBackground { EngineBridge.recordPuncAction(pkg, ptype, "remove") }
+        }
         try {
             currentInputConnection?.deleteSurroundingTextInCodePoints(1, 0)
         } catch (_: Throwable) {
+        }
+    }
+
+    private fun punctTypeOf(s: String): String? = when (s) {
+        "。" -> "period"
+        "！" -> "exclamation"
+        "？" -> "question"
+        else -> null
+    }
+
+    private fun trackPunctCommit(text: String) {
+        val ptype = punctTypeOf(text) ?: return
+        val now = SystemClock.elapsedRealtime()
+        val pkg = currentInputEditorInfo?.packageName ?: "default"
+        lastPunctType = ptype
+        lastPunctAppId = pkg
+        lastPunctTimeMs = now
+        if (lastCommitText.isNotEmpty() && now - lastCommitTimeMs in 0..COMMIT_FEEDBACK_WINDOW_MS) {
+            runBackground { EngineBridge.recordPuncAction(pkg, ptype, "add") }
         }
     }
 
@@ -987,6 +1031,11 @@ class ObjectForestIME : InputMethodService() {
         renderPinyinStrip()
         updateSymbolKeysUi()
         if (learn && pinyin.isNotEmpty()) {
+            lastCommitPinyin = pinyin
+            lastCommitText = text
+            lastCommitTimeMs = SystemClock.elapsedRealtime()
+            lastCommitNegRecorded = false
+            lastPunctType = ""
             val cleanSeg = pinyin.replace("'", "")
             val fullPhrase = prevCoinedWord + text
             val fullKey = if (prevCoinedWord.isNotEmpty() && fullPhrase.length >= 2) {
@@ -1007,6 +1056,7 @@ class ObjectForestIME : InputMethodService() {
 
     private fun insertRaw(text: String) {
         if (text.isEmpty()) return
+        trackPunctCommit(text)
         try {
             currentInputConnection?.commitText(text, 1)
         } catch (_: Throwable) {
@@ -1034,7 +1084,11 @@ class ObjectForestIME : InputMethodService() {
             renderCandidates()
             renderPinyinStrip()
         }
-        if (resetNative) runBackground { EngineBridge.reset() }
+        if (resetNative) {
+            lastCommitText = ""
+            lastPunctType = ""
+            runBackground { EngineBridge.reset() }
+        }
         EngineBridge.setMemoryPolicy(config.memoryHalfLifeDays, config.memoryMinCount)
     }
 
@@ -1589,6 +1643,7 @@ class ObjectForestIME : InputMethodService() {
         emojiPanel.setBackgroundColor(cfg.bgColor)
         quickPuncts = if (cfg.quickPuncts.size == 6) cfg.quickPuncts else KeyboardConfig.DEFAULT_QUICK_PUNCTS
         EngineBridge.setMemoryPolicy(cfg.memoryHalfLifeDays, cfg.memoryMinCount)
+        EngineBridge.setFuzzyFlags(cfg.fuzzyFlags)
 
         val applyGap = { v: View ->
             (v.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->

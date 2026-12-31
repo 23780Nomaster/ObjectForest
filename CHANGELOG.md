@@ -2,6 +2,23 @@
 
 所有面向用户的重大变更都会记录在此文件中。
 
+## [0.3.1] - 2026-12-31
+
+### 局部上屏修复与超高频单字提权
+- **局部上屏 `consumed` 保留**：修复九键锁定/去重后候选 `consumed` 被清零的问题，`jiuzheyang` 等输入选 `就` 后可继续输入剩余音节。
+- **442 个超高频单字 `1.5×` 提权**：单字首选更贴近日常输入习惯。
+
+### 输入舒适度双端接线
+- **Android 模糊音开关**：`KeyboardConfig.fuzzyFlags` 随配置 JSON 导入/导出；「习惯」Tab 新增「模糊音」卡片，覆盖 11 组常见模糊音（对应 `engine/src/lexicon.hpp` 的 `FuzzyFlag` 位），配置加载与引擎就绪时调用 `EngineBridge.setFuzzyFlags`。
+- **自动退格负反馈**：Android 与 IBus 均在提交词语后 5 秒内检测空缓冲退格并上报 `negative`（Android 走 `EngineBridge.recordNegative`，IBus 发送 `{"op":"negative"}`，守护进程不支持时静默忽略）。
+- **`PunctuationHabit` 接线**：Android 端在句末提交 `。` / `！` / `？` 时按应用记录 `add`，紧随其后立即退格删除时记录 `remove`。
+- **IBus 元数据更新**：组件版本 `0.3.1`，图标字 `草`。
+
+### 工程收尾
+- **`jni_bridge.cpp` 单一真源**：`engine/src/jni_bridge.cpp` 仅在 `__ANDROID__` 下转发包含 `frontend/android/app/src/main/cpp/jni_bridge.cpp`，桌面构建为空翻译单元。
+- **取消跟踪 `.cxx/` 构建缓存**：`frontend/android/app/.cxx` 已从版本库移除并加入 `.gitignore`。
+- **`build_apk.sh` JDK 17 自动发现**：新增 `$HOME/.local/jdk/jdk-17*` 候选路径。
+
 ## [0.3.0] - 2026-12-31
 
 ### 输入舒适度引擎升级（桌面端 & Android 同步）

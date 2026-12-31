@@ -313,6 +313,20 @@
                 <LinearLayout style="@style/Widget.ObjectForest.Card">
 
                     <TextView
+                        android:id="@+id/hdrFuzzy"
+                        style="@style/Widget.ObjectForest.CardHeader"
+                        android:text="▾ 模糊音" />
+
+                    <LinearLayout
+                        android:id="@+id/contFuzzy"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/Widget.ObjectForest.Card">
+
+                    <TextView
                         android:id="@+id/hdrBackup"
                         style="@style/Widget.ObjectForest.CardHeader"
                         android:text="▾ 配置备份" />

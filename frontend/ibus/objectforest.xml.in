@@ -4,7 +4,7 @@
     <name>org.freedesktop.IBus.ObjectForest</name>
     <description>代号：野草 / Wildgrass Component</description>
     <exec>@EXEC_PATH@ --ibus</exec>
-    <version>0.1.0</version>
+    <version>0.3.1</version>
     <author>ObjectForest Developers</author>
     <license>MITNC-1.1</license>
     <homepage>https://github.com/23780Nomaster/ObjectForest</homepage>
@@ -23,7 +23,7 @@
             <license>MITNC-1.1</license>
             <author>ObjectForest Developers</author>
             <layout>us</layout>
-            <symbol>森</symbol>
+            <symbol>草</symbol>
             <rank>1</rank>
         </engine>
     </engines>

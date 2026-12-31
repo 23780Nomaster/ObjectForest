@@ -25,6 +25,7 @@ class MockClient:
         self.candidates = list(candidates or [])
         self.queries = []
         self.commits = []
+        self.negatives = []
         self.resets = 0
 
     def query(self, context, pinyin, top_k):
@@ -33,6 +34,9 @@ class MockClient:
 
     def commit(self, pinyin, text):
         self.commits.append((pinyin, text))
+
+    def negative(self, pinyin, text):
+        self.negatives.append((pinyin, text))
 
     def reset(self):
         self.resets += 1
@@ -411,7 +415,7 @@ class MockDaemonServer(threading.Thread):
                             "candidates": [{"text": "你好", "score": 0.9, "source": "lexicon"},
                                            {"text": "泥好", "score": 0.5, "source": "neural"}],
                             "latency_ms": 1.5}
-                elif op in ("commit", "reset"):
+                elif op in ("commit", "reset", "negative"):
                     resp = {"ok": True}
                 else:
                     resp = {"ok": False}
@@ -454,6 +458,12 @@ class TestDaemonClient(unittest.TestCase):
         self.client.commit("nihao", "你好")
         self.client.reset()
         self.assertEqual([r["op"] for r in self.server.received], ["commit", "reset"])
+        self.assertEqual(self.server.received[0]["pinyin"], "nihao")
+        self.assertEqual(self.server.received[0]["text"], "你好")
+
+    def test_negative_op(self):
+        self.client.negative("nihao", "你好")
+        self.assertEqual(self.server.received[0]["op"], "negative")
         self.assertEqual(self.server.received[0]["pinyin"], "nihao")
         self.assertEqual(self.server.received[0]["text"], "你好")
 
@@ -817,6 +827,40 @@ class TestPartialCommitAndPhraseCoining(unittest.TestCase):
         self.assertEqual(state.preedit, "")
         self.assertEqual(client.commits, [("jintian", "今天")])
         self.assertEqual(state.process_key("I", shift_held=True), ("pass",))
+
+
+class TestBackspaceNegativeFeedback(unittest.TestCase):
+    def setUp(self):
+        self.client = MockClient(["你好"])
+        self.state = IMEState(self.client)
+
+    def test_backspace_after_commit_records_negative_once(self):
+        compose(self.state, "nihao")
+        self.assertEqual(self.state.process_key("space"), ("commit", "你好"))
+        self.assertEqual(self.state.process_key("backspace"), ("pass",))
+        self.assertEqual(self.client.negatives, [("nihao", "你好")])
+        self.assertEqual(self.state.process_key("backspace"), ("pass",))
+        self.assertEqual(self.client.negatives, [("nihao", "你好")])
+
+    def test_backspace_outside_window_does_not_record(self):
+        compose(self.state, "nihao")
+        self.state.process_key("space")
+        self.state._last_commit_ts -= 6.0
+        self.assertEqual(self.state.process_key("backspace"), ("pass",))
+        self.assertEqual(self.client.negatives, [])
+
+    def test_backspace_while_composing_does_not_record(self):
+        compose(self.state, "nihao")
+        self.state.process_key("space")
+        compose(self.state, "ni")
+        self.assertEqual(self.state.process_key("backspace"), ("update",))
+        self.assertEqual(self.client.negatives, [])
+
+    def test_negative_after_punctuation_commit(self):
+        compose(self.state, "nihao")
+        self.assertEqual(self.state.process_key("."), ("commit", "你好。"))
+        self.state.process_key("backspace")
+        self.assertEqual(self.client.negatives, [("nihao", "你好")])
 
 
 if __name__ == "__main__":

@@ -40,6 +40,8 @@ A **100% offline** Chinese Pinyin IME powered by a from-scratch **Qwen3-architec
   - 内置 **6 套预设模板**（`野草青`、`Gboard 暗夜`、`Gboard 浅色`、`苹果/微信`、`搜狗经典`、`OLED 极客`）与 **实时预览小键盘**。
   - **可视化单键四向滑动编辑器**：`9 键` / `26 键` 任意键可独立绑定 `↑ / ↓ / ← / →` 动作或任意文本，内置 **`极客四向预设`**，支持 **JSON 一键导出/导入**。
   - **全量表情面板**（长按 `🌐` 呼出）：9 大精选分类（`1,245` 个）+ `全部`（`1,800` 个去重表情，懒加载），支持点 `🔍 搜索` 临时呼出键盘搜索表情。
+- **v0.3.x 输入舒适度升级**：11 组可配置模糊音（Android「习惯」Tab 开关）、26 键邻键/换位错拼纠正、退格自动负反馈（Android + IBus）、用户 bigram 联想、标点习惯学习、日期/时间与四则运算跟随候选、神经推理慢查询熔断。
+  *v0.3.x typing-comfort upgrades: 11 toggleable fuzzy-pinyin pairs, QWERTY typo/transposition correction, automatic backspace negative feedback (Android + IBus), user bigram suggestions, punctuation-habit learning, date/calculator follower candidates, and a slow-query neural circuit breaker.*
 
 ---
 
@@ -69,6 +71,12 @@ ctest --test-dir engine/build --output-on-failure
 ## 版本更新记录 / Version History
 
 详细记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+### v0.3.1（含 `c00da42`、`f0b3859` 及本次收尾）
+- 局部上屏 `consumed` 保留（`jiuzheyang` → `就`）、442 个超高频单字 `1.5×` 提权。
+- Android「习惯」Tab 新增 11 组模糊音开关（随 JSON 配置持久化），配置加载/引擎就绪时同步 `EngineBridge.setFuzzyFlags`。
+- Android + IBus 自动退格负反馈（提交后 5 秒内退格上报 `negative`）；Android `PunctuationHabit` 记录 `add` / `remove`。
+- 工程收尾：`jni_bridge.cpp` 单一真源、`.cxx/` 取消跟踪、`build_apk.sh` 自动发现 JDK 17、IBus 元数据升级至 `0.3.1` / `草`。
 
 ### v0.2.0（含 `2627bca`、`fb8a89f`、`a45e5a1` 及本次分级菜单与更名）
 - 跨模式 `UserDict` 学习（`t9` / `initials` / `pinned`）、记忆时长（半衰期）与防手误门槛、长按候选词 `★ 置顶` / `忘掉`。

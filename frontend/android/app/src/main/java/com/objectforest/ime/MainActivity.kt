@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private lateinit var contGesture: LinearLayout
     private lateinit var contFeedback: LinearLayout
     private lateinit var contMemory: LinearLayout
+    private lateinit var contFuzzy: LinearLayout
     private val tabLabels = mutableListOf<TextView>()
     private val tabIndicators = mutableListOf<View>()
     private var panels: List<View> = emptyList()
@@ -66,6 +67,7 @@ class MainActivity : Activity() {
         contGesture = findViewById(R.id.contGesture)
         contFeedback = findViewById(R.id.contFeedback)
         contMemory = findViewById(R.id.contMemory)
+        contFuzzy = findViewById(R.id.contFuzzy)
         panels = listOf(
             findViewById(R.id.panelHome),
             findViewById(R.id.panelAppearance),
@@ -182,6 +184,7 @@ class MainActivity : Activity() {
             R.id.hdrGesture to R.id.contGesture,
             R.id.hdrFeedback to R.id.contFeedback,
             R.id.hdrMemory to R.id.contMemory,
+            R.id.hdrFuzzy to R.id.contFuzzy,
             R.id.hdrBackup to R.id.contBackup
         )
         for ((headerId, contentId) in pairs) {
@@ -435,7 +438,7 @@ class MainActivity : Activity() {
     }
 
     private fun rebuildConfigControls() {
-        for (c in listOf(contMaterial, contSize, contLayout, contGesture, contFeedback, contMemory)) {
+        for (c in listOf(contMaterial, contSize, contLayout, contGesture, contFeedback, contMemory, contFuzzy)) {
             c.removeAllViews()
         }
 
@@ -558,6 +561,31 @@ class MainActivity : Activity() {
                 setPadding(0, dp(4), 0, dp(2))
             }
         )
+
+        // 习惯 · 模糊音（bit 位与 engine/src/lexicon.hpp 的 FuzzyFlag 一致）
+        val fuzzyPairs = listOf(
+            "z / zh" to (1 shl 0),
+            "c / ch" to (1 shl 1),
+            "s / sh" to (1 shl 2),
+            "l / n" to (1 shl 3),
+            "f / h" to (1 shl 4),
+            "r / l" to (1 shl 5),
+            "an / ang" to (1 shl 6),
+            "en / eng" to (1 shl 7),
+            "in / ing" to (1 shl 8),
+            "ian / iang" to (1 shl 9),
+            "uan / uang" to (1 shl 10)
+        )
+        for ((label, bit) in fuzzyPairs) {
+            addSwitchRow(contFuzzy, "模糊音 $label", (currentConfig.fuzzyFlags and bit) != 0) { on ->
+                val flags = if (on) {
+                    currentConfig.fuzzyFlags or bit
+                } else {
+                    currentConfig.fuzzyFlags and bit.inv()
+                }
+                updateConfig(currentConfig.copy(fuzzyFlags = flags), markCustom = true)
+            }
+        }
     }
 
     private fun addQuickPunctSlotsEditor(parent: LinearLayout) {

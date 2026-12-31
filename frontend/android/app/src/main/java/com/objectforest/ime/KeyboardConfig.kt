@@ -71,6 +71,7 @@ data class KeyboardConfig(
     val popupPreview: Boolean = true,
     val memoryHalfLifeDays: Int = 30,           // 3 | 7 | 30 | 90 | 365
     val memoryMinCount: Int = 1,                // 1 | 2 | 3 (anti-typo threshold)
+    val fuzzyFlags: Int = 0,                    // FuzzyFlag bitmask (engine/src/lexicon.hpp)
     val quickPuncts: List<String> = DEFAULT_QUICK_PUNCTS,
     // Module 6: Per-key 4-way swipe gestures
     val showQuickDigitsOnSwipe: Boolean = true,
@@ -115,6 +116,7 @@ data class KeyboardConfig(
         o.put("popupPreview", popupPreview)
         o.put("memoryHalfLifeDays", memoryHalfLifeDays)
         o.put("memoryMinCount", memoryMinCount)
+        o.put("fuzzyFlags", fuzzyFlags)
         o.put("quickPuncts", JSONArray(quickPuncts))
         o.put("showQuickDigitsOnSwipe", showQuickDigitsOnSwipe)
         val kb = JSONObject()
@@ -184,6 +186,7 @@ data class KeyboardConfig(
                 popupPreview = o.optBoolean("popupPreview", fallback.popupPreview),
                 memoryHalfLifeDays = o.optInt("memoryHalfLifeDays", fallback.memoryHalfLifeDays).coerceIn(1, 3650),
                 memoryMinCount = o.optInt("memoryMinCount", fallback.memoryMinCount).coerceIn(1, 10),
+                fuzzyFlags = o.optInt("fuzzyFlags", fallback.fuzzyFlags) and 0x7FF,
                 quickPuncts = o.optJSONArray("quickPuncts")?.let { arr ->
                     val list = ArrayList<String>(6)
                     for (i in 0 until arr.length()) {

@@ -159,6 +159,9 @@ class DaemonClient:
     def commit(self, pinyin, text):
         self._request({"op": "commit", "pinyin": pinyin, "text": text})
 
+    def negative(self, pinyin, text):
+        self._request({"op": "negative", "pinyin": pinyin, "text": text})
+
     def reset(self):
         self._request({"op": "reset"})
 
@@ -195,6 +198,10 @@ class IMEState:
         self.quote_state = {}
         self._coined_pinyin = ""
         self._coined_word = ""
+        self._last_commit_pinyin = ""
+        self._last_commit_word = ""
+        self._last_commit_ts = 0.0
+        self._last_commit_neg_recorded = True
 
     def focus_in(self):
         self.shift_pending = False
@@ -289,6 +296,7 @@ class IMEState:
             return ("pass",)
         if name == "backspace":
             if not self.preedit:
+                self._maybe_record_negative()
                 return ("pass",)
             self.preedit = self.preedit[:-1]
             if self.preedit:
@@ -398,6 +406,7 @@ class IMEState:
                 idx = full_idx
             word = self.candidates[idx]
             self._record_final_learn(word)
+            self._remember_commit(word)
         else:
             word = self.preedit
         out = word + suffix
@@ -415,10 +424,33 @@ class IMEState:
 
     def _commit_text(self, text, *, learn):
         if learn:
+            self._remember_commit(text)
             self._record_final_learn(text)
         self.left_context = (self.left_context + text)[-CTX_MAX:]
         self._clear_composition()
         return ("commit", text)
+
+    def _remember_commit(self, word):
+        if not self.preedit or not word:
+            return
+        self._last_commit_pinyin = self.preedit
+        self._last_commit_word = word
+        self._last_commit_ts = time.monotonic()
+        self._last_commit_neg_recorded = False
+
+    def _maybe_record_negative(self):
+        if self._last_commit_neg_recorded or not self._last_commit_word:
+            return
+        if time.monotonic() - self._last_commit_ts > 5.0:
+            return
+        self._last_commit_neg_recorded = True
+        negative = getattr(self.client, "negative", None)
+        if negative is None:
+            return
+        try:
+            negative(self._last_commit_pinyin, self._last_commit_word)
+        except Exception:
+            pass
 
     def _clear_composition(self):
         self.preedit = ""

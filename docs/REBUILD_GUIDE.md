@@ -1,6 +1,6 @@
 # 代号：野草（Codename: Wildgrass / ObjectForest）从零重构指南
 
-本文档完整记录了项目从立项到 `v0.2.0`（提交 `a45e5a1` 及之后分级菜单/更名）的全部 11 个阶段与真实踩坑清单，便于任何开发者独立复现或重构整套离线神经输入法。
+本文档完整记录了项目从立项到 `v0.3.1`（提交 `c00da42`、`f0b3859` 及 v0.3.1 收尾）的全部 12 个阶段与真实踩坑清单，便于任何开发者独立复现或重构整套离线神经输入法。
 
 ---
 
@@ -143,6 +143,14 @@
 | 9 | T9 总蹦出 `yieohu` / `zieohu` 怪切分 | DP 每音节加正数词频，拆得越碎分越高 | 改为标准负对数概率代价 + 单字母元音惩罚 |
 | 10 | `1 符` 滑动弹窗总从最右端开始闪 | 弹窗首帧子 View 未 layout，`getLocationOnScreen` 返回 `[0,0]` | 用实测 `punctPopupWidth` 和锚点坐标直接算索引 |
 | 11 | `zhengtis` 蹦出「真会是」 | `UserDict` 仅等号查询；半音节 `count_syllables==0` 失效 | `UserDict` 增加 `t9`/`initials`；`approx_syllables()` + 半音节短前缀提权 |
+
+---
+
+## Phase 12：v0.3 输入舒适度升级与收尾（搜狗式体验）
+
+- **引擎层（`c00da42`、`f0b3859`）**：11 组模糊音（`FuzzyFlag` + `set_fuzzy` 协议）、26 键邻键/换位错拼纠正、`UserDict` 负反馈与 bigram 记忆、日期/时间与四则运算跟随候选、`PunctuationHabit`、神经推理慢查询熔断；保留局部上屏 `consumed`（`jiuzheyang` → `就`）并为 442 个超高频单字加 `1.5×` 提权。
+- **双端接线**：Android 新增「习惯 · 模糊音」卡片（`KeyboardConfig.fuzzyFlags` 随 JSON 持久化）并在配置加载/引擎就绪时调用 `EngineBridge.setFuzzyFlags`；Android + IBus 在提交词语后 5 秒内空缓冲退格上报 `negative`；Android 端在句末提交 `。` / `！` / `？` 时记录 `PunctuationHabit` 的 `add`，随即退格删除时记录 `remove`。
+- **工程收尾**：`engine/src/jni_bridge.cpp` 改为仅在 `__ANDROID__` 下转发 `frontend/android/app/src/main/cpp/jni_bridge.cpp`（单一真源）；`frontend/android/app/.cxx/` 取消跟踪并加入 `.gitignore`；`build_apk.sh` 自动发现 `$HOME/.local/jdk/jdk-17*`；IBus 元数据升级至 `0.3.1` / `草`。
 
 ---
 

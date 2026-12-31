@@ -12,6 +12,7 @@ export ANDROID_SDK_ROOT="$ANDROID_HOME"
 # --- JDK 17 check -----------------------------------------------------------
 if [[ -z "${JAVA_HOME:-}" ]]; then
   for cand in \
+      "$HOME/.local/jdk/jdk-17"* \
       "/usr/lib/jvm/java-17-openjdk" \
       "/usr/lib/jvm/java-17-openjdk-amd64" \
       "/usr/lib/jvm/java-17" \
