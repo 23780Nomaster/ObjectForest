@@ -10,6 +10,8 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -162,7 +164,7 @@ std::vector<Candidate> fuse_query(Bridge& b, const std::string& context, const s
 
   std::string neural_py = input;
   std::vector<Candidate> lexicon_cands, exact;
-  std::vector<Candidate> fuzzy, typo;
+  std::vector<Candidate> fuzzy, typo, partial;
   if (is_t9) {
     std::vector<std::string> pinyins = b.lexicon.t9_pinyin_candidates(input, 8);
     neural_py = pinyins.empty() ? std::string() : pinyins.front();
@@ -192,6 +194,8 @@ std::vector<Candidate> fuse_query(Bridge& b, const std::string& context, const s
       user.insert(user.end(), v.begin(), v.end());
     }
     add(norm_positive(std::move(user), 4.0));
+    if (!(b.lexicon.approx_syllables(neural_py) == 1 && !exact.empty()))
+      partial = b.lexicon.lookup_t9_partial_prefixes(input, std::min(top_k, 20));
   } else {
     add(norm_positive(b.user_dict.query(input, top_k), 4.0));
     lexicon_cands = b.lexicon.lookup(input, top_k);
@@ -207,6 +211,11 @@ std::vector<Candidate> fuse_query(Bridge& b, const std::string& context, const s
     }
     if (lower_alpha && exact.size() < 3)
       typo = b.lexicon.lookup_typo(input, std::min(top_k, 8));
+    if (!(b.lexicon.approx_syllables(input) == 1 && !exact.empty())) {
+      partial = b.lexicon.lookup_partial_prefixes(input, std::min(top_k, 25));
+      for (size_t i = 0; i < partial.size(); ++i)
+        partial[i].score = 1.0 + (double)(partial.size() - i) / (double)(partial.size() + 1);
+    }
   }
 
   auto neural = neural_py.empty()
@@ -241,6 +250,13 @@ std::vector<Candidate> fuse_query(Bridge& b, const std::string& context, const s
     }
   }
 
+  std::unordered_map<std::string, int> partial_consumed;
+  for (const auto& c : partial)
+    if (c.consumed > 0) partial_consumed.emplace(c.text, c.consumed);
+  std::unordered_set<std::string> full_texts;
+  for (const auto& c : exact) full_texts.insert(c.text);
+  for (const auto& c : lexicon_cands) full_texts.insert(c.text);
+
   std::vector<Candidate> lex_exact, lex_other;
   for (auto& c : lexicon_cands) {
     if (has_text(exact, c.text))
@@ -253,6 +269,10 @@ std::vector<Candidate> fuse_query(Bridge& b, const std::string& context, const s
   add(norm_positive(std::move(lex_exact), 2.0));
   add(norm_positive(std::move(fuzzy), 1.2));
   add(norm_positive(std::move(typo), 0.9));
+  if (is_t9)
+    add(norm_positive(std::move(partial), 1.0));
+  else
+    add(std::move(partial));
   add(std::move(neural_other));
   add(norm_positive(std::move(lex_other), 0.0));
 
@@ -277,6 +297,12 @@ std::vector<Candidate> fuse_query(Bridge& b, const std::string& context, const s
         if (m.text == h.first) m.score += std::min(1.5, 0.5 * h.second);
   }
 
+  for (auto& m : merged) {
+    if (m.consumed != 0 || full_texts.count(m.text)) continue;
+    auto it = partial_consumed.find(m.text);
+    if (it != partial_consumed.end()) m.consumed = it->second;
+  }
+
   std::sort(merged.begin(), merged.end(),
             [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
   if ((int)merged.size() > top_k) merged.resize((size_t)top_k);
@@ -286,12 +312,16 @@ std::vector<Candidate> fuse_query(Bridge& b, const std::string& context, const s
 std::string candidates_json(const std::vector<Candidate>& cands) {
   std::vector<of::Json> arr;
   arr.reserve(cands.size());
-  for (const auto& c : cands)
-    arr.push_back(of::detail::jobj({
+  for (const auto& c : cands) {
+    std::vector<std::pair<std::string, of::Json>> fields = {
         {"text", of::detail::jstr(c.text)},
         {"score", of::detail::jnum(c.score)},
         {"source", of::detail::jstr(c.source)},
-    }));
+    };
+    if (c.consumed > 0)
+      fields.emplace_back("consumed", of::detail::jnum((double)c.consumed));
+    arr.push_back(of::detail::jobj(std::move(fields)));
+  }
   return of::json_dump(of::detail::jarr(std::move(arr)));
 }
 

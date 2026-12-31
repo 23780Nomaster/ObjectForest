@@ -256,7 +256,7 @@ static void test_lexicon() {
   check_cands(lx.lookup_jianpin("nh", 10), {"你好", "泥嚎"}, {100, 5}, "jianpin nh");
   check_cands(lx.lookup_jianpin("jttq", 10), {"今天天气"}, {9}, "jianpin jttq");
   check_cands(lx.lookup_jianpin("jt", 10), {"今天"}, {20}, "jianpin jt");
-  check_cands(lx.lookup_jianpin("xian", 10), {"先", "西安"}, {40, 7}, "jianpin xian");
+  check_cands(lx.lookup_jianpin("xian", 10), {"先", "西安"}, {60, 7}, "jianpin xian");
   check_cands(lx.lookup_jianpin("cf", 10), {"吃饭"}, {15}, "jianpin cf");
 
   check_str("initials nihao", Lexicon::initials_of("nihao"), "nh");
@@ -591,6 +591,85 @@ static void test_mature_ime_features() {
 
   std::filesystem::remove(db_path);
   std::filesystem::remove(tsv_path);
+}
+
+static void test_partial_consumed_and_ultra_common_boost() {
+  // Bug 1: partial prefix candidates carry the exact consumed length even when
+  // the full pinyin has an exact multi-char entry.
+  {
+    static const char* kTsv =
+        "jiu\t就\t5000\n"
+        "jiu\t九\t800\n"
+        "zhe\t这\t4000\n"
+        "yang\t样\t2000\n"
+        "jiuzhe\t就这\t900\n"
+        "jiuzheyang\t就这样\t30000\n";
+    std::string path =
+        (std::filesystem::temp_directory_path() / "of_test_partial.tsv").string();
+    {
+      std::ofstream f(path, std::ios::binary);
+      f.write(kTsv, (std::streamsize)std::strlen(kTsv));
+    }
+    Lexicon lx;
+    std::string err;
+    check(lx.load(path, &err), "partial lexicon load: " + err);
+    auto full = lx.lookup_exact("jiuzheyang", 5);
+    check(!full.empty() && full[0].text == "就这样", "jiuzheyang exact full word intact");
+    auto partial = lx.lookup_partial_prefixes("jiuzheyang", 25);
+    bool jiu_ok = false;
+    for (const auto& c : partial)
+      if (c.text == "就" && c.consumed == 3) jiu_ok = true;
+    check(jiu_ok, "jiuzheyang partial contains 就 with consumed==3");
+    auto t9_partial = lx.lookup_t9_partial_prefixes("5489439264", 25);
+    check(!t9_partial.empty() && t9_partial[0].text == "就" &&
+              t9_partial[0].consumed == 3,
+          "t9 jiuzheyang partial contains 就 with consumed==3");
+    std::filesystem::remove(path);
+  }
+
+  // Bug 2: ultra-common single characters get a gentle 1.5x boost that ranks
+  // them top-2 for single-syllable lookups even behind 2 ordinary homophones.
+  {
+    static const char* kTsv =
+        "wo\t我\t700\nwo\t握\t900\nwo\t窝\t850\n"
+        "de\t的\t700\nde\t嘚\t900\nde\t锝\t850\n"
+        "ni\t你\t700\nni\t尼\t900\nni\t泥\t850\n"
+        "le\t了\t700\nle\t乐\t900\nle\t勒\t850\n"
+        "jiu\t就\t700\njiu\t久\t900\njiu\t酒\t850\n"
+        "shi\t是\t700\nshi\t试\t900\nshi\t氏\t850\n"
+        "zai\t在\t700\nzai\t宰\t900\nzai\t崽\t850\n"
+        "bu\t不\t700\nbu\t捕\t900\nbu\t埠\t850\n";
+    std::string path =
+        (std::filesystem::temp_directory_path() / "of_test_ultra.tsv").string();
+    {
+      std::ofstream f(path, std::ios::binary);
+      f.write(kTsv, (std::streamsize)std::strlen(kTsv));
+    }
+    Lexicon lx;
+    std::string err;
+    check(lx.load(path, &err), "ultra lexicon load: " + err);
+    struct Case {
+      const char* py;
+      const char* word;
+    };
+    static const Case kCases[] = {{"wo", "我"},   {"de", "的"}, {"ni", "你"},
+                                  {"le", "了"},   {"jiu", "就"}, {"shi", "是"},
+                                  {"zai", "在"},  {"bu", "不"}};
+    for (const auto& tc : kCases) {
+      auto hits = lx.lookup_exact(tc.py, 5);
+      int rank = -1;
+      for (size_t i = 0; i < hits.size(); ++i)
+        if (hits[i].text == tc.word) {
+          rank = (int)i;
+          break;
+        }
+      check(rank >= 0 && rank < 2,
+            std::string("ultra-common top-2: ") + tc.py + " -> " + tc.word);
+    }
+    auto t9_wo = lx.lookup_t9("96", 5);
+    check(!t9_wo.empty() && t9_wo[0].text == "我", "t9 single syllable 96 -> 我 top");
+    std::filesystem::remove(path);
+  }
 }
 
 static bool contains_text(const std::vector<std::string>& v, const std::string& s) {
@@ -991,6 +1070,7 @@ int main() {
   test_unexpected_punct();
   test_userdict();
   test_mature_ime_features();
+  test_partial_consumed_and_ultra_common_boost();
   test_fuzzy();
   test_typo();
   test_negative_and_bigram();

@@ -418,6 +418,34 @@ std::string_view first_utf8_char(std::string_view s) {
   return s.substr(0, i);
 }
 
+// Gentle 1.5x boost for ultra-common single characters so they lead single-syllable
+// lookups without overriding multi-char words, neural consensus, or user habits.
+constexpr double kUltraCommonBoost = 1.5;
+
+bool is_ultra_common_char(std::string_view word) {
+  static constexpr std::string_view kChars =
+      "的一是不了在人有我他这个们中来上大为和国地到以说时要就出会可也你"
+      "对生能而子那得于着下自之年过发后作里用道行所然家种事成方多经么去"
+      "法学如都同现当没动面起看定天分还进好小部其些主样理心她本前开但因"
+      "只从想实日军者意无力它与长把机十民第公此已工使情明性知全三又关点"
+      "正业外将两高间由问很最重并物手应战向头文体政美相见被利什等产或新"
+      "己制身果加西斯月话合回特代内信表化老给世位次度门任常先海通教儿原"
+      "东声提立及比员解水名真论处走义各入几口认条平系气题活尔更别打女变"
+      "四神总何电数安少报才结反受目太量再感建务做接必场件计管期市直德资"
+      "命山金指克许统区保至队形社便空决治展马科司五基眼书非则听白却界达"
+      "光放强即像难且权思王象完设式色路记南品住告类求据程北边死张该交规"
+      "万取拉格望觉术领共确传师观清今切院让识带导争运笑飞风步改收根干造"
+      "言联持组每济车亲极林服快办议往元英士证近失转夫令准布始怎呢存未远"
+      "叫台单影具罗字爱击流备兵连调深商算质团集百需价花党华城石级整府离"
+      "况亚请技速错累痛吃喝睡买卖找帮拿写读坐站跑唱玩怕忘懂";
+  return word.size() == 3 && kChars.find(word) != std::string_view::npos;
+}
+
+double effective_freq(std::string_view word, uint32_t freq) {
+  const double f = (double)freq;
+  return is_ultra_common_char(word) ? f * kUltraCommonBoost : f;
+}
+
 bool is_trie_prefix(std::string_view s) {
   if (s.empty()) return false;
   const SyllableTrie& t = trie();
@@ -559,7 +587,9 @@ bool Lexicon::load(const std::string& path, std::string* err) {
     return std::string_view(t9_keys.data() + t9_off[i], t9_off[i + 1] - t9_off[i]);
   };
   auto better = [&](uint32_t a, uint32_t b) {
-    if (entries_[a].freq != entries_[b].freq) return entries_[a].freq > entries_[b].freq;
+    const double fa = effective_freq(entries_[a].word, entries_[a].freq);
+    const double fb = effective_freq(entries_[b].word, entries_[b].freq);
+    if (fa != fb) return fa > fb;
     if (entries_[a].word != entries_[b].word) return entries_[a].word < entries_[b].word;
     return a < b;
   };
@@ -572,8 +602,9 @@ bool Lexicon::load(const std::string& path, std::string* err) {
   });
 
   {
-    std::vector<std::pair<uint32_t, uint32_t>> f(entries_.size());  // (freq, idx)
-    for (uint32_t i = 0; i < (uint32_t)entries_.size(); ++i) f[i] = {entries_[i].freq, i};
+    std::vector<std::pair<double, uint32_t>> f(entries_.size());  // (freq, idx)
+    for (uint32_t i = 0; i < (uint32_t)entries_.size(); ++i)
+      f[i] = {effective_freq(entries_[i].word, entries_[i].freq), i};
     std::sort(f.begin(), f.end(), [](const auto& a, const auto& b) {
       if (a.first != b.first) return a.first > b.first;
       return a.second < b.second;
@@ -589,7 +620,9 @@ bool Lexicon::load(const std::string& path, std::string* err) {
 std::vector<Candidate> Lexicon::top_by_freq(std::vector<uint32_t> idxs, int top_k) const {
   if (top_k <= 0 || idxs.empty()) return {};
   auto by_freq = [&](uint32_t a, uint32_t b) {
-    if (entries_[a].freq != entries_[b].freq) return entries_[a].freq > entries_[b].freq;
+    const double fa = effective_freq(entries_[a].word, entries_[a].freq);
+    const double fb = effective_freq(entries_[b].word, entries_[b].freq);
+    if (fa != fb) return fa > fb;
     return entries_[a].word < entries_[b].word;
   };
   if (top_k < (int)idxs.size())
@@ -598,9 +631,10 @@ std::vector<Candidate> Lexicon::top_by_freq(std::vector<uint32_t> idxs, int top_
     std::sort(idxs.begin(), idxs.end(), by_freq);
   std::vector<Candidate> out;
   out.reserve(std::min((size_t)top_k, idxs.size()));
-  for (size_t i = 0; i < idxs.size() && (int)i < top_k; ++i)
-    out.push_back(Candidate{std::string(entries_[idxs[i]].word), (double)entries_[idxs[i]].freq,
-                            "lexicon"});
+  for (size_t i = 0; i < idxs.size() && (int)i < top_k; ++i) {
+    const Entry& e = entries_[idxs[i]];
+    out.push_back(Candidate{std::string(e.word), effective_freq(e.word, e.freq), "lexicon"});
+  }
   return out;
 }
 
@@ -862,7 +896,7 @@ std::vector<Candidate> Lexicon::lookup_t9(const std::string& digits, int top_k) 
   for (size_t i = lo; i < hi && (int)out.size() < top_k; ++i) {
     const Entry& e = entries_[t9_idx_[i]];
     if (!dup_text(e.word))
-      out.push_back(Candidate{std::string(e.word), (double)e.freq, "lexicon"});
+      out.push_back(Candidate{std::string(e.word), effective_freq(e.word, e.freq), "lexicon"});
   }
   if ((int)out.size() >= top_k) return out;
 
@@ -883,7 +917,7 @@ std::vector<Candidate> Lexicon::lookup_t9(const std::string& digits, int top_k) 
       if ((int)out.size() >= top_k || scanned++ >= 500000) break;
       const Entry& e = entries_[ei];
       if (!t9_has_prefix(e.pinyin, digits) || dup_text(e.word)) continue;
-      out.push_back(Candidate{std::string(e.word), (double)e.freq, "lexicon"});
+      out.push_back(Candidate{std::string(e.word), effective_freq(e.word, e.freq), "lexicon"});
     }
     if ((int)out.size() >= top_k) return out;
   }
@@ -1198,7 +1232,7 @@ std::vector<Candidate> Lexicon::lookup_t9_partial_prefixes(const std::string& di
       const Entry& e = entries_[t9_idx_[i]];
       if (utf8_char_count(e.word) != 1) continue;  // single-char first-syllable fallback
       // Slight preference for longer valid 1st syllable (e.g. 4-digit 'jiao' over 2-digit 'ji').
-      double sc = (double)e.freq * (1.0 + 0.25 * (double)L);
+      double sc = effective_freq(e.word, e.freq) * (1.0 + 0.25 * (double)L);
       hits.push_back({std::string(e.word), sc, (int)L});
       ++taken;
     }

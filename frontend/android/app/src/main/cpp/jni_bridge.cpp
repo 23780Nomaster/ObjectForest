@@ -12,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -343,6 +344,9 @@ std::vector<Candidate> fuse(Bridge& b, const std::string& context, const std::st
   for (size_t i = 0; i < partial.size(); ++i) {
     partial[i].score = 1.0 + (double)(partial.size() - i) / (double)(partial.size() + 1);
   }
+  std::unordered_map<std::string, int> partial_consumed;
+  for (const auto& c : partial)
+    if (c.consumed > 0) partial_consumed.emplace(c.text, c.consumed);
 
   std::vector<Candidate> verified_pool;
   verified_pool.reserve(exact.size() + composed_vec.size() + prefix.size() + jianpin.size());
@@ -418,6 +422,14 @@ std::vector<Candidate> fuse(Bridge& b, const std::string& context, const std::st
 
   apply_bigram_boost(b, context, merged);
 
+  // A consumed==0 copy (user habit under a poisoned full-input key, or a neural
+  // guess) must not erase the partial-prefix consumption of the same text.
+  for (auto& m : merged) {
+    if (m.consumed != 0 || has_text(verified_pool, m.text)) continue;
+    auto it = partial_consumed.find(m.text);
+    if (it != partial_consumed.end()) m.consumed = it->second;
+  }
+
   std::sort(merged.begin(), merged.end(),
             [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
   if ((int)merged.size() > top_k) merged.resize((size_t)top_k);
@@ -488,6 +500,10 @@ std::vector<Candidate> fuse_t9(Bridge& b, const std::string& context,
     }
   }
 
+  std::unordered_set<std::string> full_texts;
+  for (const auto& c : exact) full_texts.insert(c.text);
+  for (const auto& c : lexicon) full_texts.insert(c.text);
+
   const std::string neural_py =
       (!exact_pys.empty() && max_exact_freq >= 500.0)
           ? exact_pys.front()
@@ -550,6 +566,9 @@ std::vector<Candidate> fuse_t9(Bridge& b, const std::string& context,
   auto t9_partial = (n_syl == 1 && !lex_exact.empty())
                         ? std::vector<Candidate>{}
                         : b.lexicon.lookup_t9_partial_prefixes(digits, std::min(top_k, 20));
+  std::unordered_map<std::string, int> partial_consumed;
+  for (const auto& c : t9_partial)
+    if (c.consumed > 0) partial_consumed.emplace(c.text, c.consumed);
 
   add(std::move(neural_consensus));
   if (weak_or_no_exact) add(norm_positive(std::move(short_prefix), short_pref_prio));
@@ -560,6 +579,12 @@ std::vector<Candidate> fuse_t9(Bridge& b, const std::string& context,
   add(norm_positive(std::move(tail_prefix), 0.0));
 
   apply_bigram_boost(b, context, merged);
+
+  for (auto& m : merged) {
+    if (m.consumed != 0 || full_texts.count(m.text)) continue;
+    auto it = partial_consumed.find(m.text);
+    if (it != partial_consumed.end()) m.consumed = it->second;
+  }
 
   std::sort(merged.begin(), merged.end(),
             [](const Candidate& a, const Candidate& b) { return a.score > b.score; });

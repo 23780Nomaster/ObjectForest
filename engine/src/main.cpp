@@ -15,6 +15,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -250,6 +251,9 @@ std::vector<of::Candidate> fuse(Daemon& d, const of::QueryReq& q) {
   for (size_t i = 0; i < partial.size(); ++i) {
     partial[i].score = 1.0 + (double)(partial.size() - i) / (double)(partial.size() + 1);
   }
+  std::unordered_map<std::string, int> partial_consumed;
+  for (const auto& c : partial)
+    if (c.consumed > 0) partial_consumed.emplace(c.text, c.consumed);
 
   // Pool of dictionary-verified full-word candidates for neural consensus check.
   std::vector<of::Candidate> verified_pool;
@@ -366,6 +370,14 @@ std::vector<of::Candidate> fuse(Daemon& d, const of::QueryReq& q) {
     for (auto& m : merged)
       for (const auto& h : bigram_hits)
         if (m.text == h.first) m.score += std::min(1.5, 0.5 * h.second);
+  }
+
+  // A consumed==0 copy (user habit under a poisoned full-input key, or a neural
+  // guess) must not erase the partial-prefix consumption of the same text.
+  for (auto& m : merged) {
+    if (m.consumed != 0 || has_text(verified_pool, m.text)) continue;
+    auto it = partial_consumed.find(m.text);
+    if (it != partial_consumed.end()) m.consumed = it->second;
   }
 
   std::sort(merged.begin(), merged.end(),

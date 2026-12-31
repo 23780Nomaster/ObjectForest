@@ -448,16 +448,29 @@ class ObjectForestIME : InputMethodService() {
                                     if (ModelAssetManager.isReady) {
                                         val topRem = pys.firstOrNull()
                                             ?.takeIf { it.length == remDigits.length } ?: ""
-                                        val full = if (topRem.isNotEmpty()) {
-                                            EngineBridge.query(context, lockedPinyin + "'" + topRem, TOP_K)
+                                        val fullPinyin =
+                                            if (topRem.isNotEmpty()) lockedPinyin + "'" + topRem else ""
+                                        val full = if (fullPinyin.isNotEmpty()) {
+                                            EngineBridge.query(context, fullPinyin, TOP_K)
                                         } else {
                                             emptyList()
                                         }
                                         if (full.size >= 3) {
-                                            full.map { it.copy(consumed = 0) }
+                                            full.map { c ->
+                                                c.copy(
+                                                    consumed = t9ConsumedFromPinyin(
+                                                        fullPinyin, c.consumed, digits.length
+                                                    )
+                                                )
+                                            }
                                         } else {
                                             EngineBridge.query(context, lockedPinyin, TOP_K)
-                                                .map { it.copy(consumed = lockedLen) }
+                                                .map { c ->
+                                                    val k = t9ConsumedFromPinyin(
+                                                        lockedPinyin, c.consumed, digits.length
+                                                    )
+                                                    c.copy(consumed = if (k > 0) k else lockedLen)
+                                                }
                                         }
                                     } else {
                                         emptyList()
@@ -477,9 +490,14 @@ class ObjectForestIME : InputMethodService() {
                                 if (ModelAssetManager.isReady) {
                                     if (filterSelected) {
                                         val py = pys.getOrNull(selectedIdx) ?: digits
-                                        // Filtered to a full chosen pinyin -> consumed is full t9Digits.
                                         EngineBridge.query(context, py, TOP_K)
-                                            .map { it.copy(consumed = 0) }
+                                            .map { c ->
+                                                c.copy(
+                                                    consumed = t9ConsumedFromPinyin(
+                                                        py, c.consumed, digits.length
+                                                    )
+                                                )
+                                            }
                                     } else {
                                         EngineBridge.queryT9(context, digits, TOP_K)
                                     }
@@ -835,6 +853,13 @@ class ObjectForestIME : InputMethodService() {
         else -> t9LockedPinyin
     }
 
+    // Engine `consumed` is a raw offset into the queried pinyin (apostrophes
+    // included); T9 commit paths count digits, one per pinyin letter.
+    private fun t9ConsumedFromPinyin(queryPinyin: String, rawConsumed: Int, maxDigits: Int): Int =
+        if (rawConsumed in 1 until queryPinyin.length)
+            queryPinyin.substring(0, rawConsumed).replace("'", "").length.coerceAtMost(maxDigits)
+        else 0
+
     private fun commitCandidate(index: Int, allowPartial: Boolean = true) {
         if (index !in candidates.indices) return
         val cand = candidates[index]
@@ -845,8 +870,8 @@ class ObjectForestIME : InputMethodService() {
         }
         if (t9Mode) {
             if (allowPartial && cand.consumed in 1 until t9Digits.length) {
-                val segPy = if (t9LockedPinyin.isNotEmpty() && t9LockedLen == cand.consumed) {
-                    t9LockedPinyin
+                val segPy = if (t9LockedPinyin.isNotEmpty() && cand.consumed <= t9LockedLen) {
+                    t9LockedPinyin.take(cand.consumed)
                 } else {
                     t9Digits.substring(0, cand.consumed)
                 }
