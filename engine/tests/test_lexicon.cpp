@@ -4,14 +4,18 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
 #include <unistd.h>
 #include <vector>
 
+#include "followers.hpp"
 #include "lexicon.hpp"
 #include "protocol.hpp"
+#include "punc_habit.hpp"
 
 using namespace of;
 
@@ -92,6 +96,46 @@ static void test_protocol_parse() {
   {
     Request r = parse_request("{\"op\":\"ping\"}\r\n");
     check(r.op == Op::Ping, "CRLF tolerated");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Protocol: v0.3 request extensions
+// ---------------------------------------------------------------------------
+static void test_protocol_v03() {
+  {
+    Request r = parse_request(R"({"op":"negative","pinyin":"nihao","text":"你好"})");
+    check(r.op == Op::Negative && r.error.empty(), "negative op");
+    check_str("negative pinyin", r.negative.pinyin, "nihao");
+    check_str("negative text", r.negative.text, "你好");
+  }
+  {
+    Request r = parse_request(R"({"op":"negative"})");
+    check(r.op == Op::Negative && r.negative.pinyin.empty() && r.negative.text.empty(),
+          "negative defaults empty");
+  }
+  {
+    Request r = parse_request(R"({"op":"set_fuzzy","flags":37})");
+    check(r.op == Op::SetFuzzy && r.error.empty(), "set_fuzzy op");
+    check(r.set_fuzzy.flags == 37u, "set_fuzzy flags");
+  }
+  {
+    Request r = parse_request(R"({"op":"set_fuzzy"})");
+    check(r.op == Op::SetFuzzy && r.set_fuzzy.flags == 0u, "set_fuzzy default flags");
+  }
+  {
+    Request r = parse_request(R"({"op":"set_fuzzy","flags":-5})");
+    check(r.op == Op::SetFuzzy && r.set_fuzzy.flags == 0u, "set_fuzzy negative flags ignored");
+  }
+  {
+    Request r = parse_request(
+        R"({"op":"commit","pinyin":"jintian","text":"今天","context":"明天"})");
+    check(r.op == Op::Commit, "commit with context op");
+    check_str("commit context", r.commit.context, "明天");
+  }
+  {
+    Request r = parse_request(R"({"op":"commit","pinyin":"a","text":"b"})");
+    check(r.op == Op::Commit && r.commit.context.empty(), "commit context defaults empty");
   }
 }
 
@@ -549,8 +593,395 @@ static void test_mature_ime_features() {
   std::filesystem::remove(tsv_path);
 }
 
+static bool contains_text(const std::vector<std::string>& v, const std::string& s) {
+  for (const auto& e : v)
+    if (e == s) return true;
+  return false;
+}
+
+static bool contains_cand(const std::vector<Candidate>& v, const std::string& s) {
+  for (const auto& e : v)
+    if (e.text == s) return true;
+  return false;
+}
+
+static void test_fuzzy() {
+  static const char* kTsv =
+      "zongguo\t宗国\t100\n"
+      "zhongguo\t中国\t80\n"
+      "cifan\t词反\t50\n"
+      "chifan\t吃饭\t80\n"
+      "sijian\t思鉴\t40\n"
+      "shijian\t时间\t90\n"
+      "jin\t金\t60\n"
+      "jing\t京\t70\n"
+      "lan\t蓝\t50\n"
+      "nan\t南\t70\n";
+  std::string path = (std::filesystem::temp_directory_path() / "of_test_fuzzy.tsv").string();
+  {
+    std::ofstream f(path, std::ios::binary);
+    f.write(kTsv, (std::streamsize)std::strlen(kTsv));
+  }
+  Lexicon lx;
+  std::string err;
+  check(lx.load(path, &err), "fuzzy lexicon load: " + err);
+  check(lx.fuzzy_flags() == kFuzzyNone, "fuzzy flags default 0");
+  check(lx.expand_fuzzy("zongguo").empty(), "fuzzy off -> no variants");
+
+  lx.set_fuzzy_flags(kFuzzyZ_ZH);
+  check(lx.fuzzy_flags() == kFuzzyZ_ZH, "fuzzy flags roundtrip");
+  auto zv = lx.expand_fuzzy("zongguo");
+  check(contains_text(zv, "zhongguo"), "z/zh expands zongguo -> zhongguo");
+  check(!contains_text(zv, "zongguo"), "expand excludes original");
+  check(contains_text(lx.expand_fuzzy("zhongguo"), "zongguo"), "z/zh reverse direction");
+  auto zf = lx.lookup_fuzzy("zongguo", 5);
+  check(!zf.empty() && zf[0].text == "中国", "fuzzy lookup zongguo -> 中国");
+  auto zexact = lx.lookup_exact("zongguo", 5);
+  check(!zexact.empty() && !zf.empty() && zexact[0].score > zf[0].score,
+        "exact beats fuzzy score");
+  check(!zf.empty() && std::fabs(zf[0].score - 80.0 * 0.85) < 1e-6, "fuzzy penalty applied");
+
+  lx.set_fuzzy_flags(kFuzzyC_CH);
+  check(contains_text(lx.expand_fuzzy("cifan"), "chifan"), "c/ch expands cifan");
+  check(contains_cand(lx.lookup_fuzzy("cifan", 5), "吃饭"), "fuzzy lookup c/ch");
+
+  lx.set_fuzzy_flags(kFuzzyS_SH);
+  check(contains_text(lx.expand_fuzzy("sijian"), "shijian"), "s/sh expands sijian");
+  check(contains_cand(lx.lookup_fuzzy("sijian", 5), "时间"), "fuzzy lookup s/sh");
+
+  lx.set_fuzzy_flags(kFuzzyIN_ING);
+  check(contains_text(lx.expand_fuzzy("jin"), "jing"), "in/ing expands jin -> jing");
+  check(contains_cand(lx.lookup_fuzzy("jin", 5), "京"), "fuzzy lookup in/ing");
+
+  lx.set_fuzzy_flags(kFuzzyL_N);
+  check(contains_text(lx.expand_fuzzy("lan"), "nan"), "l/n expands lan -> nan");
+  check(contains_cand(lx.lookup_fuzzy("lan", 5), "南"), "fuzzy lookup l/n");
+
+  lx.set_fuzzy_flags(kFuzzyZ_ZH | kFuzzyC_CH | kFuzzyS_SH | kFuzzyL_N | kFuzzyF_H | kFuzzyR_L |
+                     kFuzzyAN_ANG | kFuzzyEN_ENG | kFuzzyIN_ING | kFuzzyIAN_IANG |
+                     kFuzzyUAN_UANG);
+  auto many = lx.expand_fuzzy("zancanguan");
+  check(many.size() == 24, "fuzzy default max_variants bounded at 24");
+  check(!contains_text(many, "zancanguan"), "bounded expansion excludes original");
+  check(std::set<std::string>(many.begin(), many.end()).size() == many.size(),
+        "bounded expansion has no duplicates");
+  auto few = lx.expand_fuzzy("zancanguan", 5);
+  check(few.size() == 5, "fuzzy max_variants=5 honored");
+  check(lx.expand_fuzzy("zancanguan", 0).empty(), "fuzzy max_variants=0 empty");
+  check(lx.expand_fuzzy("123").empty(), "fuzzy non-alpha empty");
+  std::filesystem::remove(path);
+}
+
+static void test_typo() {
+  static const char* kTsv =
+      "nihao\t你好\t100\n"
+      "nihaoa\t你好啊\t90\n"
+      "nihoa\t你号\t100\n"
+      "women\t我们\t80\n";
+  std::string path = (std::filesystem::temp_directory_path() / "of_test_typo.tsv").string();
+  {
+    std::ofstream f(path, std::ios::binary);
+    f.write(kTsv, (std::streamsize)std::strlen(kTsv));
+  }
+  Lexicon lx;
+  std::string err;
+  check(lx.load(path, &err), "typo lexicon load: " + err);
+
+  auto t1 = lx.lookup_typo("nihoa", 10);
+  check(!t1.empty() && t1[0].text == "你好", "typo transposition nihoa -> nihao");
+  check(!contains_cand(t1, "你好啊"), "typo no prefix flooding");
+  check(std::fabs(t1[0].score - 100.0 * 0.6) < 1e-6, "transposition penalty");
+  auto ex1 = lx.lookup_exact("nihoa", 5);
+  check(!ex1.empty() && !t1.empty() && ex1[0].score > t1[0].score, "exact beats typo");
+
+  auto t2 = lx.lookup_typo("womne", 5);
+  check(!t2.empty() && t2[0].text == "我们", "typo transposition womne -> women");
+
+  auto t3 = lx.lookup_typo("nihap", 5);
+  check(!t3.empty() && t3[0].text == "你好", "typo neighbor substitution p -> o");
+  check(!t1.empty() && !t3.empty() && t1[0].score > t3[0].score,
+        "transposition ranks above neighbor substitution");
+
+  check(lx.lookup_typo("ni", 5).empty(), "typo too short");
+  check(lx.lookup_typo("ni ho", 5).empty(), "typo non-alpha");
+  check(lx.lookup_typo("nihoa", 0).empty(), "typo top_k 0");
+  std::filesystem::remove(path);
+}
+
+static void test_negative_and_bigram() {
+  std::string path = temp_db_path() + ".comfort";
+  std::filesystem::remove(path);
+  std::string err;
+  {
+    UserDict d(path);
+    check(d.open(&err), "comfort userdict open: " + err);
+    check(d.record_commit("nihao", "你好", &err), "comfort commit 你好");
+    check(d.record_commit("nihao", "泥嚎", &err), "comfort commit 泥嚎");
+    auto before = d.query("nihao", 5);
+    check(before.size() == 2 && before[0].text == "你好", "comfort baseline order");
+
+    check(d.record_negative("nihao", "你好", &err), "record_negative 1");
+    check(d.negative_count("nihao", "你好") == 1, "negative_count == 1");
+    auto after1 = d.query("nihao", 5);
+    check(after1.size() == 2 && after1[0].text == "泥嚎" && after1[1].text == "你好",
+          "single negative demotes 你好");
+    check(std::fabs(after1[1].score - (-1.0)) < 0.05, "negative penalty subtracted");
+
+    std::vector<Candidate> ex, fz;
+    d.query_smart("nihao", 5, &ex, &fz);
+    check(ex.size() == 2 && ex[0].text == "泥嚎", "query_smart applies negative penalty");
+
+    check(d.record_negative("nihao", "你好", &err), "record_negative 2");
+    check(d.negative_count("nihao", "你好") == 2, "negative_count == 2");
+    auto sup = d.query("nihao", 5);
+    check(sup.size() == 1 && sup[0].text == "泥嚎", "negative >= 2 suppresses 你好");
+
+    std::vector<Candidate> tex, tpre;
+    d.query_t9("64426", 5, &tex, &tpre);
+    check(!contains_cand(tex, "你好"), "query_t9 suppresses negative word");
+
+    check(d.pin_word("nihao", "你好", true, &err), "pin 你好");
+    check(d.negative_count("nihao", "你好") == 0, "pin clears negative feedback");
+    auto pinned = d.query("nihao", 5);
+    check(!pinned.empty() && pinned[0].text == "你好" && pinned[0].score > 100.0,
+          "pinned word restored to top");
+
+    check(!d.record_bigram("", "x", &err), "empty bigram rejected");
+    check(d.record_bigram("今天", "天气", &err), "bigram 天气 1");
+    check(d.record_bigram("今天", "天气", &err), "bigram 天气 2");
+    check(d.record_bigram("今天", "挺好", &err), "bigram 挺好");
+    auto bg = d.query_bigram("今天", 5);
+    check(bg.size() == 2 && bg[0].text == "天气" && bg[1].text == "挺好",
+          "query_bigram order");
+    check(!bg.empty() && bg[0].source == "user" &&
+              std::fabs(bg[0].score - 2.0) < 0.05,
+          "query_bigram decayed score");
+    check(d.query_bigram("没有", 5).empty(), "query_bigram miss");
+
+    check(d.record_negative("nihao", "你好", &err), "re-add negative");
+    check(d.record_bigram("你好", "世界", &err), "bigram 你好 -> 世界");
+    check(d.record_bigram("今天", "你好", &err), "bigram 今天 -> 你好");
+    check(d.forget_word("你好", &err), "forget 你好");
+    check(d.negative_count("nihao", "你好") == 0, "forget clears user_neg");
+    check(d.query_bigram("你好", 5).empty(), "forget clears bigram prev_word");
+    auto bg2 = d.query_bigram("今天", 5);
+    check(!contains_cand(bg2, "你好"), "forget clears bigram word");
+    auto after_forget = d.query("nihao", 5);
+    check(after_forget.size() == 1 && after_forget[0].text == "泥嚎", "forget removes word");
+  }
+  {
+    UserDict d(path);
+    check(d.open(&err), "comfort userdict reopen: " + err);
+    auto bg = d.query_bigram("今天", 5);
+    check(bg.size() == 2 && bg[0].text == "天气" && bg[1].text == "挺好",
+          "bigram persists across reopen");
+    check(d.negative_count("nihao", "你好") == 0, "forget persists across reopen");
+  }
+  std::filesystem::remove(path);
+}
+
+static void test_followers() {
+  std::tm base{};
+  base.tm_year = 2026 - 1900;
+  base.tm_mon = 11;
+  base.tm_mday = 29;
+  base.tm_hour = 9;
+  base.tm_min = 5;
+  base.tm_sec = 0;
+  base.tm_isdst = -1;
+  std::time_t now = std::mktime(&base);
+
+  auto today = match_followers("jintian", now);
+  check(today.size() == 3, "followers jintian count");
+  if (today.size() == 3) {
+    check_str("jintian cn", today[0].text, "2026年12月29日");
+    check_str("jintian dash", today[1].text, "2026-12-29");
+    check_str("jintian md", today[2].text, "12月29日");
+    check_str("jintian source", today[0].source, "follower");
+  }
+  check(match_followers("jt", now).size() == 3, "followers jt alias");
+  check(match_followers("rq", now).size() == 3, "followers rq alias");
+
+  auto tomorrow = match_followers("mingtian", now);
+  check(tomorrow.size() == 2, "followers mingtian count");
+  if (tomorrow.size() == 2) {
+    check_str("mingtian cn", tomorrow[0].text, "2026年12月30日");
+    check_str("mingtian dash", tomorrow[1].text, "2026-12-30");
+  }
+  auto mt = match_followers("mt", now);
+  check(mt.size() == 2 && mt[0].text == "2026年12月30日", "followers mt alias");
+
+  auto yesterday = match_followers("zuotian", now);
+  check(yesterday.size() == 2, "followers zuotian count");
+  if (yesterday.size() == 2) {
+    check_str("zuotian cn", yesterday[0].text, "2026年12月28日");
+    check_str("zuotian dash", yesterday[1].text, "2026-12-28");
+  }
+
+  auto time_c = match_followers("shijian", now);
+  check(time_c.size() == 2, "followers shijian count");
+  if (time_c.size() == 2) {
+    check_str("shijian hhmm", time_c[0].text, "09:05");
+    check_str("shijian full", time_c[1].text, "2026-12-29 09:05");
+  }
+  auto xz = match_followers("xz", now);
+  check(xz.size() == 2 && xz[0].text == "09:05", "followers xz alias");
+
+  auto weekday = match_followers("xingqi", now);
+  check(weekday.size() == 1 && weekday[0].text == "星期二", "followers xingqi Tuesday");
+
+  auto c1 = match_followers("v12+34*2", now);
+  check(c1.size() == 1 && c1[0].text == "80" && c1[0].source == "follower",
+        "followers calc v12+34*2 -> 80");
+  auto c2 = match_followers("10/4", now);
+  check(c2.size() == 1 && c2[0].text == "2.5", "followers calc 10/4 -> 2.5");
+  auto c3 = match_followers("(2+3)*4", now);
+  check(c3.size() == 1 && c3[0].text == "20", "followers calc parens -> 20");
+  auto c4 = match_followers("v(2+3)*4", now);
+  check(c4.size() == 1 && c4[0].text == "20", "followers calc v-parens -> 20");
+  auto c5 = match_followers("v3-5", now);
+  check(c5.size() == 1 && c5[0].text == "-2", "followers calc negative result");
+  auto c6 = match_followers("7.5*2", now);
+  check(c6.size() == 1 && c6[0].text == "15", "followers calc decimal -> 15");
+  check(match_followers("10/0", now).empty(), "followers calc division by zero");
+  check(match_followers("v1/0", now).empty(), "followers calc v division by zero");
+  check(match_followers("12", now).empty(), "followers calc no operator");
+  check(match_followers("v12", now).empty(), "followers calc v no operator");
+  check(match_followers("1+", now).empty(), "followers calc incomplete expression");
+  check(match_followers("abc", now).empty(), "followers unknown input");
+  check(match_followers("jintian").size() == 3, "followers default now overload");
+}
+
+static void test_punc_habit() {
+  {
+    PunctuationHabit h;
+    check_str("punc default preference", h.preference("app", "period"), "");
+    check(h.confidence("app", "period") == 0.0, "punc default confidence");
+    check(!h.is_confident("app", "period"), "punc default not confident");
+    check(!h.should_auto_punct("app", "period"), "punc default auto false");
+    check(!h.should_auto_punct("app", "exclamation"), "punc default other type false");
+
+    h.record_action("app", "period", "remove");
+    check_str("punc single remove no pref", h.preference("app", "period"), "");
+    check(!h.is_confident("app", "period"), "punc single remove not confident");
+
+    h.record_action("app", "period", "remove");
+    check_str("punc trailing remove", h.preference("app", "period"), "remove");
+    check(h.is_confident("app", "period"), "punc remove confident");
+    check(!h.should_auto_punct("app", "period"), "punc confident remove -> no auto");
+  }
+  {
+    PunctuationHabit h;
+    h.record_action("app", "period", "add");
+    check_str("punc single add no pref", h.preference("app", "period"), "");
+    h.record_action("app", "period", "add");
+    check_str("punc trailing add", h.preference("app", "period"), "add");
+    check(h.is_confident("app", "period"), "punc add confident");
+    check(h.should_auto_punct("app", "period"), "punc confident add -> auto true");
+    check(std::fabs(h.confidence("app", "period") - 1.0) < 1e-9, "punc trailing add confidence 1");
+  }
+  {
+    // remove outranks add even when the trailing run is "add".
+    PunctuationHabit h;
+    h.record_action("app", "period", "remove");
+    h.record_action("app", "period", "remove");
+    h.record_action("app", "period", "add");
+    h.record_action("app", "period", "add");
+    check_str("punc remove priority over add", h.preference("app", "period"), "remove");
+    check(!h.should_auto_punct("app", "period"), "punc remove priority no auto");
+    check(std::fabs(h.confidence("app", "period") - 0.5) < 1e-9,
+          "punc remove priority confidence 0.5");
+  }
+  {
+    // Sudden-change remove bias requires total >= 3 and a non-trailing cluster.
+    PunctuationHabit h;
+    h.record_action("app", "period", "remove");
+    h.record_action("app", "period", "keep");
+    check_str("punc sudden change needs total 3", h.preference("app", "period"), "");
+    h.record_action("app", "period", "remove");
+    h.record_action("app", "period", "keep");
+    check_str("punc sudden change remove", h.preference("app", "period"), "remove");
+    check(std::fabs(h.confidence("app", "period") - 0.5) < 1e-9, "punc sudden change confidence");
+    check(h.is_confident("app", "period"), "punc sudden change confident");
+  }
+  {
+    // Sudden-change add bias after total reaches 3 with a trailing "keep".
+    PunctuationHabit h;
+    h.record_action("app", "period", "add");
+    h.record_action("app", "period", "add");
+    h.record_action("app", "period", "keep");
+    check_str("punc sudden change add", h.preference("app", "period"), "add");
+    check(h.should_auto_punct("app", "period"), "punc sudden change add auto true");
+  }
+  {
+    // Agreement ratio threshold: 2/5 == 0.4 is confident, 2/6 is not.
+    PunctuationHabit h;
+    for (int i = 0; i < 2; ++i) h.record_action("app", "period", "add");
+    for (int i = 0; i < 3; ++i) h.record_action("app", "period", "keep");
+    check(std::fabs(h.confidence("app", "period") - 0.4) < 1e-9, "punc confidence 2/5");
+    check(h.is_confident("app", "period"), "punc 0.4 is confident");
+    check(h.should_auto_punct("app", "period"), "punc 0.4 auto true");
+    h.record_action("app", "period", "keep");
+    check(std::fabs(h.confidence("app", "period") - 2.0 / 6.0) < 1e-9, "punc confidence 2/6");
+    check(!h.is_confident("app", "period"), "punc 0.333 not confident");
+    check(!h.should_auto_punct("app", "period"), "punc 0.333 auto false");
+  }
+  {
+    // Isolation by app_id and punct_type.
+    PunctuationHabit h;
+    h.record_action("com.a", "period", "remove");
+    h.record_action("com.a", "period", "remove");
+    check_str("punc isolation com.a", h.preference("com.a", "period"), "remove");
+    check_str("punc isolation app", h.preference("com.b", "period"), "");
+    check_str("punc isolation punct", h.preference("com.a", "question"), "");
+    check(!h.is_confident("com.b", "period"), "punc isolation not confident");
+    h.record_action("com.a", "question", "add");
+    h.record_action("com.a", "question", "add");
+    check(h.should_auto_punct("com.a", "question"), "punc isolation question auto");
+    check(!h.should_auto_punct("com.a", "period"), "punc isolation period no auto");
+  }
+  {
+    // Bounded window evicts the oldest action; cumulative counts keep growing.
+    PunctuationHabit h;
+    h.record_action("app", "period", "remove");
+    h.record_action("app", "period", "remove");
+    for (int i = 0; i < 8; ++i) h.record_action("app", "period", "keep");
+    PunctuationHabit::Stats st = h.stats("app", "period");
+    check(st.window_size == 10, "punc window bounded at 10");
+    check(st.remove == 2 && st.keep == 8 && st.add == 0, "punc cumulative counts");
+    check_str("punc recent window keeps remove pref", h.preference("app", "period"), "remove");
+    check(!h.is_confident("app", "period"), "punc 2/10 below confidence");
+    h.record_action("app", "period", "keep");
+    st = h.stats("app", "period");
+    check(st.window_size == 10, "punc window stays bounded");
+    check(st.remove == 2 && st.keep == 9, "punc counts keep growing");
+    check_str("punc evicted remove clears pref", h.preference("app", "period"), "");
+    check(!h.is_confident("app", "period"), "punc evicted remove not confident");
+  }
+  {
+    PunctuationHabit h;
+    h.record_action("app", "period", "bogus");
+    PunctuationHabit::Stats st = h.stats("app", "period");
+    check(st.window_size == 0 && st.preference.empty() && st.confidence == 0.0,
+          "punc invalid action ignored");
+    check(h.preference("missing", "period").empty() &&
+              h.stats("missing", "period").window_size == 0,
+          "punc missing key defaults");
+
+    PunctuationHabit custom(4, 3, 2);
+    custom.record_action("app", "period", "remove");
+    custom.record_action("app", "period", "remove");
+    check_str("punc custom remove threshold 3", custom.preference("app", "period"), "");
+    custom.record_action("app", "period", "remove");
+    check_str("punc custom remove threshold met", custom.preference("app", "period"), "remove");
+    custom.record_action("app", "period", "add");
+    check_str("punc custom remove still priority", custom.preference("app", "period"), "remove");
+  }
+}
+
 int main() {
   test_protocol_parse();
+  test_protocol_v03();
   test_protocol_serialize();
   test_lexicon();
   test_lexicon_t9();
@@ -560,6 +991,11 @@ int main() {
   test_unexpected_punct();
   test_userdict();
   test_mature_ime_features();
+  test_fuzzy();
+  test_typo();
+  test_negative_and_bigram();
+  test_followers();
+  test_punc_habit();
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }

@@ -47,6 +47,14 @@ object EngineBridge {
 
     private external fun nativeForgetWord(text: String)
 
+    private external fun nativeRecordNegative(pinyin: String, word: String)
+
+    private external fun nativeSetFuzzyFlags(flags: Int)
+
+    private external fun nativeRecordPuncAction(appId: String, punctType: String, action: String)
+
+    private external fun nativeShouldAutoPunct(appId: String, punctType: String): Boolean
+
     private external fun nativeReset()
 
     private external fun nativeRelease()
@@ -154,6 +162,39 @@ object EngineBridge {
         try {
             nativeForgetWord(text)
         } catch (_: Throwable) {
+        }
+    }
+
+    fun recordNegative(pinyin: String, word: String) {
+        if (!libraryLoaded) return
+        try {
+            nativeRecordNegative(pinyin, word)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun setFuzzyFlags(flags: Int) {
+        if (!libraryLoaded) return
+        try {
+            nativeSetFuzzyFlags(flags)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun recordPuncAction(appId: String, punctType: String, action: String) {
+        if (!libraryLoaded) return
+        try {
+            nativeRecordPuncAction(appId, punctType, action)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun shouldAutoPunct(appId: String, punctType: String): Boolean {
+        if (!libraryLoaded) return false
+        return try {
+            nativeShouldAutoPunct(appId, punctType)
+        } catch (_: Throwable) {
+            false
         }
     }
 

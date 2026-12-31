@@ -11,12 +11,37 @@ struct sqlite3;
 
 namespace of {
 
+enum FuzzyFlag : uint32_t {
+  kFuzzyNone = 0,
+  kFuzzyZ_ZH = 1u << 0,
+  kFuzzyC_CH = 1u << 1,
+  kFuzzyS_SH = 1u << 2,
+  kFuzzyL_N = 1u << 3,
+  kFuzzyF_H = 1u << 4,
+  kFuzzyR_L = 1u << 5,
+  kFuzzyAN_ANG = 1u << 6,
+  kFuzzyEN_ENG = 1u << 7,
+  kFuzzyIN_ING = 1u << 8,
+  kFuzzyIAN_IANG = 1u << 9,
+  kFuzzyUAN_UANG = 1u << 10,
+};
+
 // In-memory index over data/lexicon.tsv (pinyin \t word \t freq), supporting
 // exact Quanpin, prefix completion and Jianpin (syllable initials) lookup.
 class Lexicon {
  public:
   bool load(const std::string& path = "data/lexicon.tsv", std::string* err = nullptr);
   size_t size() const { return entries_.size(); }
+
+  void set_fuzzy_flags(uint32_t flags) { fuzzy_flags_ = flags; }
+  uint32_t fuzzy_flags() const { return fuzzy_flags_; }
+  // Fuzzy pinyin variants for `pinyin` under fuzzy_flags_, excluding the original.
+  std::vector<std::string> expand_fuzzy(const std::string& pinyin,
+                                        size_t max_variants = 24) const;
+  // Exact matches for fuzzy variants, slightly penalized so exact hits rank higher.
+  std::vector<Candidate> lookup_fuzzy(const std::string& pinyin, int top_k) const;
+  // Adjacent transposition and QWERTY neighbor typo correction (exact matches only).
+  std::vector<Candidate> lookup_typo(const std::string& pinyin, int top_k) const;
 
   std::vector<Candidate> lookup_exact(const std::string& pinyin, int top_k) const;
   // Prefix completions only (strictly longer pinyins than `prefix`).
@@ -82,6 +107,7 @@ class Lexicon {
   std::vector<std::pair<uint64_t, uint32_t>> jp_;  // (packed initials, entry idx), sorted by key
   std::vector<uint32_t> t9_idx_;                   // entry idxs sorted by (t9 key, freq desc)
   std::vector<uint32_t> by_freq_;                  // entry idxs sorted by freq desc
+  uint32_t fuzzy_flags_ = 0;
 };
 
 // SQLite-backed user dictionary: count boost with 30-day half-life recency decay.
@@ -96,6 +122,16 @@ class UserDict {
   bool record_commit(const std::string& pinyin, const std::string& word,
                      std::string* err = nullptr, const Lexicon* lex = nullptr);
   std::vector<Candidate> query(const std::string& pinyin, int top_k) const;
+
+  // Negative feedback (backspace/revert demotion): count per (pinyin, word).
+  bool record_negative(const std::string& pinyin, const std::string& word,
+                       std::string* err = nullptr, const Lexicon* lex = nullptr);
+  int negative_count(const std::string& pinyin, const std::string& word) const;
+
+  // User bigram memory: previous committed word -> next word.
+  bool record_bigram(const std::string& prev_word, const std::string& word,
+                     std::string* err = nullptr);
+  std::vector<Candidate> query_bigram(const std::string& prev_word, int top_k) const;
 
   // Multi-mode user habit lookup: splits exact matches from prefix / Jianpin matches.
   void query_smart(const std::string& input, int top_k, std::vector<Candidate>* exact_out,

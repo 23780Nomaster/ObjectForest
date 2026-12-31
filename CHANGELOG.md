@@ -2,6 +2,17 @@
 
 所有面向用户的重大变更都会记录在此文件中。
 
+## [0.3.0] - 2026-12-31
+
+### 输入舒适度引擎升级（桌面端 & Android 同步）
+- **模糊音**：新增 11 组可配置模糊音标志（`z/zh`、`c/ch`、`s/sh`、`l/n`、`f/h`、`r/l`、`an/ang`、`en/eng`、`in/ing`、`ian/iang`、`uan/uang`），扩展变体轻罚（`0.85`）保证精确命中优先。
+- **26 键错拼纠正**：新增基于 QWERTY 邻键与相邻换位（transposition）的纠错查询，仅接受精确匹配结果，减少误纠。
+- **负反馈与用户 bigram 记忆**：`UserDict` 新增 `record_negative`（退格/撤销降权）与 `record_bigram`（前词 → 后词联想）。
+- **智能跟随候选**：新增日期/时间快捷输入与安全四则运算计算器候选（`match_followers`）。
+- **标点习惯学习（`PunctuationHabit`）**：按 `(app_id, punct_type)` 维护滑动窗口；「去掉」始终优先于「添加」，高置信度「去掉」习惯可关闭自动标点。
+- **神经推理熔断**：慢查询超时后进入 4 次查询冷却，自动跳过模型推理，避免持续卡顿。
+- **协议与 JNI 同步**：桌面 daemon 新增 `negative` / `set_fuzzy` 操作与提交上下文；Android JNI 与 `EngineBridge.kt` 补齐 `nativeRecordNegative`、`nativeSetFuzzyFlags`、`nativeRecordPuncAction`、`nativeShouldAutoPunct` 绑定。
+
 ## [0.2.0] - 2026-12-27
 
 ### 核心引擎与学习能力（桌面端 & Android 同步）

@@ -63,6 +63,8 @@ add_library(objectforest_jni SHARED
   jni_bridge.cpp
   "${OF_ENGINE_SRC}/lexicon.cpp"
   "${OF_ENGINE_SRC}/inference.cpp"
+  "${OF_ENGINE_SRC}/followers.cpp"
+  "${OF_ENGINE_SRC}/punc_habit.cpp"
 )
 target_include_directories(objectforest_jni PRIVATE
   "${OF_ENGINE_SRC}"

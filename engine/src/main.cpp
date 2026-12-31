@@ -5,6 +5,7 @@
 #include <sys/un.h>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <csignal>
@@ -14,8 +15,10 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
+#include "followers.hpp"
 #include "inference.hpp"
 #include "lexicon.hpp"
 #include "protocol.hpp"
@@ -25,13 +28,23 @@ namespace {
 volatile sig_atomic_t g_stop = 0;
 void on_signal(int) { g_stop = 1; }
 
+constexpr int kNeuralCooldownQueries = 4;
+
 struct Daemon {
   of::Lexicon lexicon;
   of::UserDict user_dict;
   of::InferenceEngine engine;
   std::mutex mu;
+  int neural_timeout_ms = 180;
+  int neural_cooldown = 0;
+  std::string last_committed_word;
 
-  Daemon(std::string db_path) : user_dict(std::move(db_path)) {}
+  Daemon(std::string db_path) : user_dict(std::move(db_path)) {
+    if (const char* v = std::getenv("OBJECTFOREST_NEURAL_TIMEOUT_MS")) {
+      const int ms = std::atoi(v);
+      if (ms > 0) neural_timeout_ms = ms;
+    }
+  }
 };
 
 bool write_all(int fd, const std::string& s) {
@@ -60,6 +73,70 @@ bool is_pure_pinyin_input(const std::string& s) {
     if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '\''))
       return false;
   return true;
+}
+
+size_t utf8_seq_len(const std::string& s, size_t i) {
+  const unsigned char c = (unsigned char)s[i];
+  size_t n = 1;
+  if ((c & 0xE0) == 0xC0) n = 2;
+  else if ((c & 0xF0) == 0xE0) n = 3;
+  else if ((c & 0xF8) == 0xF0) n = 4;
+  return i + n <= s.size() ? n : 1;
+}
+
+uint32_t decode_utf8_cp(const std::string& s, size_t i, size_t n) {
+  const unsigned char* p = reinterpret_cast<const unsigned char*>(s.data() + i);
+  if (n == 1) return p[0];
+  if (n == 2) return ((uint32_t)(p[0] & 0x1F) << 6) | (uint32_t)(p[1] & 0x3F);
+  if (n == 3)
+    return ((uint32_t)(p[0] & 0x0F) << 12) | ((uint32_t)(p[1] & 0x3F) << 6) |
+           (uint32_t)(p[2] & 0x3F);
+  return ((uint32_t)(p[0] & 0x07) << 18) | ((uint32_t)(p[1] & 0x3F) << 12) |
+         ((uint32_t)(p[2] & 0x3F) << 6) | (uint32_t)(p[3] & 0x3F);
+}
+
+bool is_context_separator(uint32_t cp) {
+  if (cp < 0x80) return std::isspace((int)cp) || std::ispunct((int)cp);
+  if (cp >= 0x3000 && cp <= 0x303F) return true;  // CJK punctuation
+  if (cp >= 0xFF01 && cp <= 0xFF0F) return true;  // fullwidth punctuation
+  if (cp >= 0xFF1A && cp <= 0xFF20) return true;
+  if (cp >= 0xFF3B && cp <= 0xFF40) return true;
+  if (cp >= 0xFF5B && cp <= 0xFF65) return true;
+  return false;
+}
+
+// Best-effort trailing word candidates from `context` for bigram memory:
+// the last word run (up to 8 codepoints) plus its 1..4-codepoint suffixes.
+std::vector<std::string> trailing_context_words(const std::string& context) {
+  std::vector<size_t> starts;
+  for (size_t i = 0; i < context.size();) {
+    starts.push_back(i);
+    i += utf8_seq_len(context, i);
+  }
+  size_t end = starts.size();
+  while (end > 0) {
+    const size_t st = starts[end - 1];
+    if (!is_context_separator(decode_utf8_cp(context, st, utf8_seq_len(context, st)))) break;
+    --end;
+  }
+  size_t begin = end;
+  while (begin > 0) {
+    const size_t st = starts[begin - 1];
+    if (is_context_separator(decode_utf8_cp(context, st, utf8_seq_len(context, st)))) break;
+    --begin;
+  }
+  std::vector<std::string> out;
+  if (begin >= end) return out;
+  auto slice = [&](size_t from_cp, size_t to_cp) {
+    const size_t st = starts[from_cp];
+    const size_t en = to_cp < starts.size() ? starts[to_cp] : context.size();
+    return context.substr(st, en - st);
+  };
+  const size_t run_len = end - begin;
+  if (run_len <= 8) out.push_back(slice(begin, end));
+  const size_t max_suffix = std::min<size_t>(4, run_len > 0 ? run_len - 1 : 0);
+  for (size_t len = max_suffix; len >= 1; --len) out.push_back(slice(end - len, end));
+  return out;
 }
 
 // Mature 9-tier hybrid fusion:
@@ -100,8 +177,12 @@ std::vector<of::Candidate> fuse(Daemon& d, const of::QueryReq& q) {
     return false;
   };
 
+  // Smart followers (dates, times, arithmetic) outrank ordinary candidates.
+  add(of::match_followers(q.pinyin));
+
   std::vector<of::Candidate> user_exact, user_fuzzy;
   d.user_dict.query_smart(q.pinyin, q.top_k, &user_exact, &user_fuzzy);
+  const size_t user_hits = user_exact.size() + user_fuzzy.size();
   add(norm_positive(std::move(user_exact), 4.5));
   add(norm_positive(std::move(user_fuzzy), 3.6));
 
@@ -149,6 +230,18 @@ std::vector<of::Candidate> fuse(Daemon& d, const of::QueryReq& q) {
 
   const int n_syl = d.lexicon.approx_syllables(q.pinyin);
 
+  // Fuzzy pinyin variants (when enabled) rank below exact lexicon hits.
+  std::vector<of::Candidate> fuzzy;
+  if (d.lexicon.fuzzy_flags() != 0)
+    fuzzy = d.lexicon.lookup_fuzzy(q.pinyin, std::min(q.top_k, 12));
+
+  // Typo correction only when exact/prefix/user results are sparse.
+  std::vector<of::Candidate> typo;
+  const size_t lex_hits = exact.size() + prefix.size() + user_hits;
+  if (all_lower && !has_apostrophe && clean_py.size() >= 3 &&
+      (exact.empty() || lex_hits < 3))
+    typo = d.lexicon.lookup_typo(q.pinyin, std::min(q.top_k, 8));
+
   // On a single-syllable query with exact hits (e.g. "yi", "jiao"), keep all exact
   // homophones ahead of prefix completions and skip redundant partial-prefix lookup.
   auto partial = (n_syl == 1 && !exact.empty())
@@ -168,7 +261,28 @@ std::vector<of::Candidate> fuse(Daemon& d, const of::QueryReq& q) {
 
   // Cap neural top_k at 8: keeps beam cost flat when the frontend asks for 50.
   const std::string& neural_in = clean_py.empty() ? q.pinyin : clean_py;
-  auto neural = d.engine.query(q.context, neural_in, std::min(q.top_k, 8));
+  std::vector<of::Candidate> neural;
+  if (d.engine.loaded()) {
+    if (d.neural_cooldown > 0) {
+      --d.neural_cooldown;
+      std::fprintf(stderr,
+                   "objectforest-daemon: neural skipped (slow-query cooldown, %d left)\n",
+                   d.neural_cooldown);
+    } else {
+      auto nt0 = std::chrono::steady_clock::now();
+      neural = d.engine.query(q.context, neural_in, std::min(q.top_k, 8));
+      const double nms = std::chrono::duration<double, std::milli>(
+                             std::chrono::steady_clock::now() - nt0)
+                             .count();
+      if (nms > (double)d.neural_timeout_ms) {
+        d.neural_cooldown = kNeuralCooldownQueries;
+        std::fprintf(stderr,
+                     "objectforest-daemon: neural %.1fms exceeded %dms budget, "
+                     "pausing next %d queries\n",
+                     nms, d.neural_timeout_ms, kNeuralCooldownQueries);
+      }
+    }
+  }
   const bool pinyin_clean = is_pure_pinyin_input(q.pinyin);
   const size_t min_chars = has_apostrophe ? (size_t)apostrophe_segs : 1;
   const size_t max_chars =
@@ -224,12 +338,35 @@ std::vector<of::Candidate> fuse(Daemon& d, const of::QueryReq& q) {
 
   add(std::move(neural_consensus));
   add(norm_positive(std::move(exact_plus_comp), 2.2));
+  add(norm_positive(std::move(fuzzy), 1.3));
+  add(norm_positive(std::move(typo), 1.0));
   if (mid_syllable) add(norm_positive(std::move(short_prefix), short_pref_prio));
   add(norm_positive(std::move(jianpin), jp_prio));
   add(std::move(partial));
   add(std::move(neural_other));
   if (!mid_syllable) add(norm_positive(std::move(short_prefix), short_pref_prio));
   add(norm_positive(std::move(tail_prefix), 0.0));
+
+  // Bigram context boost: nudge candidates that followed the trailing context
+  // word in this user's commit history.
+  if (!q.context.empty()) {
+    std::vector<std::pair<std::string, double>> bigram_hits;
+    for (const auto& prev : trailing_context_words(q.context)) {
+      for (const auto& bg : d.user_dict.query_bigram(prev, 8)) {
+        bool seen = false;
+        for (auto& h : bigram_hits)
+          if (h.first == bg.text) {
+            h.second = std::max(h.second, bg.score);
+            seen = true;
+            break;
+          }
+        if (!seen) bigram_hits.emplace_back(bg.text, bg.score);
+      }
+    }
+    for (auto& m : merged)
+      for (const auto& h : bigram_hits)
+        if (m.text == h.first) m.score += std::min(1.5, 0.5 * h.second);
+  }
 
   std::sort(merged.begin(), merged.end(),
             [](const of::Candidate& a, const of::Candidate& b) { return a.score > b.score; });
@@ -251,8 +388,24 @@ std::string handle_request(Daemon& d, const std::string& line) {
       std::string err;
       if (!d.user_dict.record_commit(req.commit.pinyin, req.commit.text, &err, &d.lexicon))
         return of::resp_error(err);
+      auto words = trailing_context_words(req.commit.context);
+      std::string prev = words.empty() ? std::string() : words.front();
+      if (prev.empty()) prev = d.last_committed_word;
+      if (!prev.empty() && !req.commit.text.empty())
+        d.user_dict.record_bigram(prev, req.commit.text);
+      d.last_committed_word = req.commit.text;
       return of::resp_ok();
     }
+    case of::Op::Negative: {
+      std::string err;
+      if (!d.user_dict.record_negative(req.negative.pinyin, req.negative.text, &err,
+                                       &d.lexicon))
+        return of::resp_error(err);
+      return of::resp_ok();
+    }
+    case of::Op::SetFuzzy:
+      d.lexicon.set_fuzzy_flags(req.set_fuzzy.flags);
+      return of::resp_ok();
     case of::Op::Query: {
       auto t0 = std::chrono::steady_clock::now();
       auto cands = fuse(d, req.query);

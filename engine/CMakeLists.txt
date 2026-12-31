@@ -18,6 +18,8 @@ find_package(Threads REQUIRED)
 # jni_bridge.cpp is empty on desktop (guarded by __ANDROID__).
 add_library(objectforest_core STATIC
   src/lexicon.cpp
+  src/followers.cpp
+  src/punc_habit.cpp
   src/jni_bridge.cpp
 )
 target_include_directories(objectforest_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)

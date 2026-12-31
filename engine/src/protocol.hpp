@@ -49,15 +49,19 @@ std::string json_dump(const Json& v);
 // ---------------------------------------------------------------------------
 // Requests
 // ---------------------------------------------------------------------------
-enum class Op { Ping, Query, Commit, Reset, Invalid };
+enum class Op { Ping, Query, Commit, Reset, Negative, SetFuzzy, Invalid };
 
 struct QueryReq { int64_t req_id = 0; std::string context; std::string pinyin; int top_k = 5; };
-struct CommitReq { std::string pinyin; std::string text; };
+struct CommitReq { std::string pinyin; std::string text; std::string context; };
+struct NegativeReq { std::string pinyin; std::string text; };
+struct SetFuzzyReq { uint32_t flags = 0; };
 
 struct Request {
   Op op = Op::Invalid;
   QueryReq query;
   CommitReq commit;
+  NegativeReq negative;
+  SetFuzzyReq set_fuzzy;
   std::string error;  // non-empty when op == Invalid
 };
 
@@ -89,6 +93,20 @@ inline Request parse_request(const std::string& line) {
     req.op = Op::Commit;
     if (const Json* j = v.find("pinyin")) req.commit.pinyin = j->as_str();
     if (const Json* j = v.find("text")) req.commit.text = j->as_str();
+    if (const Json* j = v.find("context")) req.commit.context = j->as_str();
+    return req;
+  }
+  if (op->str == "negative") {
+    req.op = Op::Negative;
+    if (const Json* j = v.find("pinyin")) req.negative.pinyin = j->as_str();
+    if (const Json* j = v.find("text")) req.negative.text = j->as_str();
+    return req;
+  }
+  if (op->str == "set_fuzzy") {
+    req.op = Op::SetFuzzy;
+    if (const Json* j = v.find("flags"))
+      if (j->type == Json::Type::Num && j->number >= 0 && j->number <= 4294967295.0)
+        req.set_fuzzy.flags = (uint32_t)j->number;
     return req;
   }
   req.error = "unknown op: " + op->str;

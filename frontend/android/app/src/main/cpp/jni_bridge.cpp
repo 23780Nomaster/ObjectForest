@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -15,9 +16,11 @@
 #include <utility>
 #include <vector>
 
+#include "followers.hpp"
 #include "inference.hpp"
 #include "lexicon.hpp"
 #include "protocol.hpp"
+#include "punc_habit.hpp"
 
 #define OF_LOG_TAG "ObjectForestJNI"
 #define OF_LOGI(...) __android_log_print(ANDROID_LOG_INFO, OF_LOG_TAG, __VA_ARGS__)
@@ -31,6 +34,8 @@ struct Bridge {
   of::Lexicon lexicon;
   std::unique_ptr<of::UserDict> user_dict;
   of::InferenceEngine engine;
+  std::string last_committed_word;
+  of::PunctuationHabit punc_habit;
 };
 
 std::mutex g_mu;
@@ -148,6 +153,93 @@ std::vector<Candidate> norm_positive(std::vector<Candidate> v, double prio) {
   return v;
 }
 
+size_t utf8_seq_len(const std::string& s, size_t i) {
+  const unsigned char c = (unsigned char)s[i];
+  size_t n = 1;
+  if ((c & 0xE0u) == 0xC0u) n = 2;
+  else if ((c & 0xF0u) == 0xE0u) n = 3;
+  else if ((c & 0xF8u) == 0xF0u) n = 4;
+  return i + n <= s.size() ? n : 1;
+}
+
+uint32_t decode_utf8_cp(const std::string& s, size_t i, size_t n) {
+  const unsigned char* p = reinterpret_cast<const unsigned char*>(s.data() + i);
+  if (n == 1) return p[0];
+  if (n == 2) return ((uint32_t)(p[0] & 0x1Fu) << 6) | (uint32_t)(p[1] & 0x3Fu);
+  if (n == 3)
+    return ((uint32_t)(p[0] & 0x0Fu) << 12) | ((uint32_t)(p[1] & 0x3Fu) << 6) |
+           (uint32_t)(p[2] & 0x3Fu);
+  return ((uint32_t)(p[0] & 0x07u) << 18) | ((uint32_t)(p[1] & 0x3Fu) << 12) |
+         ((uint32_t)(p[2] & 0x3Fu) << 6) | (uint32_t)(p[3] & 0x3Fu);
+}
+
+bool is_context_separator(uint32_t cp) {
+  if (cp < 0x80) return std::isspace((int)cp) || std::ispunct((int)cp);
+  if (cp >= 0x3000 && cp <= 0x303F) return true;  // CJK punctuation
+  if (cp >= 0xFF01 && cp <= 0xFF0F) return true;  // fullwidth punctuation
+  if (cp >= 0xFF1A && cp <= 0xFF20) return true;
+  if (cp >= 0xFF3B && cp <= 0xFF40) return true;
+  if (cp >= 0xFF5B && cp <= 0xFF65) return true;
+  return false;
+}
+
+// Best-effort trailing word candidates from `context` for bigram memory:
+// the last word run (up to 8 codepoints) plus its 1..4-codepoint suffixes.
+std::vector<std::string> trailing_context_words(const std::string& context) {
+  std::vector<size_t> starts;
+  for (size_t i = 0; i < context.size();) {
+    starts.push_back(i);
+    i += utf8_seq_len(context, i);
+  }
+  size_t end = starts.size();
+  while (end > 0) {
+    const size_t st = starts[end - 1];
+    if (!is_context_separator(decode_utf8_cp(context, st, utf8_seq_len(context, st)))) break;
+    --end;
+  }
+  size_t begin = end;
+  while (begin > 0) {
+    const size_t st = starts[begin - 1];
+    if (is_context_separator(decode_utf8_cp(context, st, utf8_seq_len(context, st)))) break;
+    --begin;
+  }
+  std::vector<std::string> out;
+  if (begin >= end) return out;
+  auto slice = [&](size_t from_cp, size_t to_cp) {
+    const size_t st = starts[from_cp];
+    const size_t en = to_cp < starts.size() ? starts[to_cp] : context.size();
+    return context.substr(st, en - st);
+  };
+  const size_t run_len = end - begin;
+  if (run_len <= 8) out.push_back(slice(begin, end));
+  const size_t max_suffix = std::min<size_t>(4, run_len > 0 ? run_len - 1 : 0);
+  for (size_t len = max_suffix; len >= 1; --len) out.push_back(slice(end - len, end));
+  return out;
+}
+
+// Nudge candidates that followed the trailing context word in this user's
+// commit history.
+void apply_bigram_boost(Bridge& b, const std::string& context,
+                        std::vector<Candidate>& merged) {
+  if (context.empty() || !b.user_dict) return;
+  std::vector<std::pair<std::string, double>> bigram_hits;
+  for (const auto& prev : trailing_context_words(context)) {
+    for (const auto& bg : b.user_dict->query_bigram(prev, 8)) {
+      bool seen = false;
+      for (auto& h : bigram_hits)
+        if (h.first == bg.text) {
+          h.second = std::max(h.second, bg.score);
+          seen = true;
+          break;
+        }
+      if (!seen) bigram_hits.emplace_back(bg.text, bg.score);
+    }
+  }
+  for (auto& m : merged)
+    for (const auto& h : bigram_hits)
+      if (m.text == h.first) m.score += std::min(1.5, 0.5 * h.second);
+}
+
 of::Json candidate_to_json(const Candidate& c) {
   std::vector<std::pair<std::string, of::Json>> fields = {
       {"text", of::detail::jstr(c.text)},
@@ -183,6 +275,9 @@ std::vector<Candidate> fuse(Bridge& b, const std::string& context, const std::st
     return false;
   };
 
+  // Smart followers (dates, times, arithmetic) outrank ordinary candidates.
+  add(of::match_followers(pinyin));
+
   if (b.user_dict) {
     std::vector<Candidate> u_ex, u_fz;
     b.user_dict->query_smart(pinyin, top_k, &u_ex, &u_fz);
@@ -192,6 +287,18 @@ std::vector<Candidate> fuse(Bridge& b, const std::string& context, const std::st
 
   auto exact = b.lexicon.lookup_exact(pinyin, top_k);
   auto prefix = b.lexicon.lookup_prefix(pinyin, top_k);
+  std::vector<Candidate> fuzzy, typo;
+  if (b.lexicon.fuzzy_flags() != 0)
+    fuzzy = b.lexicon.lookup_fuzzy(pinyin, std::min(top_k, 12));
+  bool lower_alpha = pinyin.size() >= 3;
+  for (unsigned char c : pinyin) {
+    if (c < 'a' || c > 'z') {
+      lower_alpha = false;
+      break;
+    }
+  }
+  if (lower_alpha && exact.size() < 3)
+    typo = b.lexicon.lookup_typo(pinyin, std::min(top_k, 8));
   std::string clean_py;
   clean_py.reserve(pinyin.size());
   bool all_lower = !pinyin.empty();
@@ -300,12 +407,16 @@ std::vector<Candidate> fuse(Bridge& b, const std::string& context, const std::st
 
   add(std::move(neural_consensus));
   add(norm_positive(std::move(exact_plus_comp), 2.2));
+  add(norm_positive(std::move(fuzzy), 1.2));
+  add(norm_positive(std::move(typo), 0.9));
   if (mid_syllable) add(norm_positive(std::move(short_prefix), short_pref_prio));
   add(norm_positive(std::move(jianpin), jp_prio));
   add(std::move(partial));
   add(std::move(neural_other));
   if (!mid_syllable) add(norm_positive(std::move(short_prefix), short_pref_prio));
   add(norm_positive(std::move(tail_prefix), 0.0));
+
+  apply_bigram_boost(b, context, merged);
 
   std::sort(merged.begin(), merged.end(),
             [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
@@ -338,6 +449,8 @@ std::vector<Candidate> fuse_t9(Bridge& b, const std::string& context,
       if (c.text == text) return true;
     return false;
   };
+
+  add(of::match_followers(digits));
 
   if (b.user_dict) {
     std::vector<Candidate> u_ex, u_pre;
@@ -445,6 +558,8 @@ std::vector<Candidate> fuse_t9(Bridge& b, const std::string& context,
   add(norm_positive(std::move(t9_partial), 1.0));
   if (!weak_or_no_exact) add(norm_positive(std::move(short_prefix), short_pref_prio));
   add(norm_positive(std::move(tail_prefix), 0.0));
+
+  apply_bigram_boost(b, context, merged);
 
   std::sort(merged.begin(), merged.end(),
             [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
@@ -918,6 +1033,45 @@ extern "C" JNIEXPORT void JNICALL Java_com_objectforest_ime_EngineBridge_nativeC
   std::string err;
   if (!g_bridge->user_dict->record_commit(pinyin, text, &err, &g_bridge->lexicon))
     OF_LOGE("record_commit failed: %s", err.c_str());
+  if (!g_bridge->last_committed_word.empty())
+    g_bridge->user_dict->record_bigram(g_bridge->last_committed_word, text);
+  g_bridge->last_committed_word = text;
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_objectforest_ime_EngineBridge_nativeRecordNegative(
+    JNIEnv* env, jobject /*thiz*/, jstring j_pinyin, jstring j_word) {
+  const std::string pinyin = jstring_to_utf8(env, j_pinyin);
+  const std::string word = jstring_to_utf8(env, j_word);
+  if (pinyin.empty() || word.empty()) return;
+  std::lock_guard<std::mutex> lock(g_mu);
+  if (!g_bridge || !g_bridge->user_dict) return;
+  std::string err;
+  if (!g_bridge->user_dict->record_negative(pinyin, word, &err, &g_bridge->lexicon))
+    OF_LOGE("record_negative failed: %s", err.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_objectforest_ime_EngineBridge_nativeSetFuzzyFlags(
+    JNIEnv* /*env*/, jobject /*thiz*/, jint j_flags) {
+  std::lock_guard<std::mutex> lock(g_mu);
+  if (g_bridge) g_bridge->lexicon.set_fuzzy_flags((uint32_t)j_flags);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_objectforest_ime_EngineBridge_nativeRecordPuncAction(
+    JNIEnv* env, jobject /*thiz*/, jstring j_app_id, jstring j_punct_type, jstring j_action) {
+  const std::string app_id = jstring_to_utf8(env, j_app_id);
+  const std::string punct_type = jstring_to_utf8(env, j_punct_type);
+  const std::string action = jstring_to_utf8(env, j_action);
+  std::lock_guard<std::mutex> lock(g_mu);
+  if (g_bridge) g_bridge->punc_habit.record_action(app_id, punct_type, action);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_com_objectforest_ime_EngineBridge_nativeShouldAutoPunct(
+    JNIEnv* env, jobject /*thiz*/, jstring j_app_id, jstring j_punct_type) {
+  const std::string app_id = jstring_to_utf8(env, j_app_id);
+  const std::string punct_type = jstring_to_utf8(env, j_punct_type);
+  std::lock_guard<std::mutex> lock(g_mu);
+  const bool yes = g_bridge && g_bridge->punc_habit.should_auto_punct(app_id, punct_type);
+  return yes ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_objectforest_ime_EngineBridge_nativeSetMemoryPolicy(

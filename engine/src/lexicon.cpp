@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -94,6 +95,128 @@ uint64_t pack_initials(std::string_view inits) {
 
 constexpr double kHalfLifeDays = 30.0;
 constexpr double kSecondsPerDay = 86400.0;
+constexpr double kNegativePenalty = 2.0;
+
+bool is_syllable(std::string_view s) {
+  const SyllableTrie& t = trie();
+  int node = 0;
+  for (char ch : s) {
+    if (ch < 'a' || ch > 'z') return false;
+    node = t.nodes[node].child[ch - 'a'];
+    if (node < 0) return false;
+  }
+  return t.nodes[node].term;
+}
+
+bool segment_syllables(const std::string& s, std::vector<std::string>* out) {
+  const size_t n = s.size();
+  if (n == 0) return false;
+  for (unsigned char c : s)
+    if (c < 'a' || c > 'z') return false;
+  const SyllableTrie& t = trie();
+  std::vector<char> can(n + 1, 0);
+  can[n] = 1;
+  for (size_t i = n; i-- > 0;) {
+    int node = 0;
+    for (size_t j = i; j < n; ++j) {
+      node = t.nodes[node].child[s[j] - 'a'];
+      if (node < 0) break;
+      if (t.nodes[node].term && can[j + 1]) {
+        can[i] = 1;
+        break;
+      }
+    }
+  }
+  if (!can[0]) return false;
+  out->clear();
+  for (size_t i = 0; i < n;) {
+    int node = 0;
+    size_t best = i;
+    for (size_t j = i; j < n; ++j) {
+      node = t.nodes[node].child[s[j] - 'a'];
+      if (node < 0) break;
+      if (t.nodes[node].term && can[j + 1]) best = j + 1;
+    }
+    if (best == i) return false;
+    out->emplace_back(s.substr(i, best - i));
+    i = best;
+  }
+  return true;
+}
+
+size_t initial_length(const std::string& syl) {
+  if (syl.size() >= 2 && (syl[0] == 'z' || syl[0] == 'c' || syl[0] == 's') && syl[1] == 'h')
+    return 2;
+  if (!syl.empty() && std::strchr("bpmfdtnlgkhjqxrzcsyw", syl[0])) return 1;
+  return 0;
+}
+
+std::vector<std::string> syllable_variants(const std::string& syl, uint32_t flags) {
+  const size_t ilen = initial_length(syl);
+  const std::string init = syl.substr(0, ilen);
+  const std::string final_s = syl.substr(ilen);
+  std::vector<std::string> inits{init};
+  std::vector<std::string> finals{final_s};
+  auto add_unique = [](std::vector<std::string>* v, const char* s) {
+    for (const auto& e : *v)
+      if (e == s) return;
+    v->emplace_back(s);
+  };
+  if (flags & kFuzzyZ_ZH) {
+    if (init == "zh") add_unique(&inits, "z");
+    else if (init == "z") add_unique(&inits, "zh");
+  }
+  if (flags & kFuzzyC_CH) {
+    if (init == "ch") add_unique(&inits, "c");
+    else if (init == "c") add_unique(&inits, "ch");
+  }
+  if (flags & kFuzzyS_SH) {
+    if (init == "sh") add_unique(&inits, "s");
+    else if (init == "s") add_unique(&inits, "sh");
+  }
+  if (flags & kFuzzyL_N) {
+    if (init == "l") add_unique(&inits, "n");
+    else if (init == "n") add_unique(&inits, "l");
+  }
+  if (flags & kFuzzyF_H) {
+    if (init == "f") add_unique(&inits, "h");
+    else if (init == "h") add_unique(&inits, "f");
+  }
+  if (flags & kFuzzyR_L) {
+    if (init == "r") add_unique(&inits, "l");
+    else if (init == "l") add_unique(&inits, "r");
+  }
+  if (flags & kFuzzyAN_ANG) {
+    if (final_s == "an") add_unique(&finals, "ang");
+    else if (final_s == "ang") add_unique(&finals, "an");
+  }
+  if (flags & kFuzzyEN_ENG) {
+    if (final_s == "en") add_unique(&finals, "eng");
+    else if (final_s == "eng") add_unique(&finals, "en");
+  }
+  if (flags & kFuzzyIN_ING) {
+    if (final_s == "in") add_unique(&finals, "ing");
+    else if (final_s == "ing") add_unique(&finals, "in");
+  }
+  if (flags & kFuzzyIAN_IANG) {
+    if (final_s == "ian") add_unique(&finals, "iang");
+    else if (final_s == "iang") add_unique(&finals, "ian");
+  }
+  if (flags & kFuzzyUAN_UANG) {
+    if (final_s == "uan") add_unique(&finals, "uang");
+    else if (final_s == "uang") add_unique(&finals, "uan");
+  }
+  std::vector<std::string> out;
+  for (const auto& in : inits) {
+    for (const auto& fin : finals) {
+      std::string cand = in + fin;
+      if (cand == syl || !is_syllable(cand)) continue;
+      if (std::find(out.begin(), out.end(), cand) != out.end()) continue;
+      out.push_back(std::move(cand));
+    }
+  }
+  return out;
+}
 
 bool set_err(std::string* err, const std::string& msg) {
   if (err) *err = msg;
@@ -563,6 +686,139 @@ std::vector<Candidate> Lexicon::lookup_jianpin(const std::string& pinyin_or_init
   auto hi = std::lower_bound(jp_.begin(), jp_.end(), key + 1, by_key);
   for (auto it = lo; it != hi; ++it) idxs.push_back(it->second);
   return top_by_freq(std::move(idxs), top_k);
+}
+
+std::vector<std::string> Lexicon::expand_fuzzy(const std::string& pinyin,
+                                               size_t max_variants) const {
+  std::vector<std::string> out;
+  if (max_variants == 0 || fuzzy_flags_ == kFuzzyNone) return out;
+  std::string clean;
+  clean.reserve(pinyin.size());
+  for (char c : pinyin) {
+    if (c == '\'') continue;
+    if (c < 'a' || c > 'z') return out;
+    clean += c;
+  }
+  std::vector<std::string> syls;
+  if (!segment_syllables(clean, &syls)) return out;
+
+  std::vector<std::vector<std::string>> options;
+  options.reserve(syls.size());
+  bool any_alt = false;
+  for (const auto& syl : syls) {
+    std::vector<std::string> alts = syllable_variants(syl, fuzzy_flags_);
+    if (!alts.empty()) any_alt = true;
+    alts.insert(alts.begin(), syl);
+    options.push_back(std::move(alts));
+  }
+  if (!any_alt) return out;
+
+  std::string cur;
+  auto dfs = [&](auto&& self, size_t idx) -> void {
+    if (out.size() >= max_variants) return;
+    if (idx == options.size()) {
+      if (cur != clean && std::find(out.begin(), out.end(), cur) == out.end())
+        out.push_back(cur);
+      return;
+    }
+    for (const auto& alt : options[idx]) {
+      const size_t old = cur.size();
+      cur += alt;
+      self(self, idx + 1);
+      cur.resize(old);
+      if (out.size() >= max_variants) return;
+    }
+  };
+  dfs(dfs, 0);
+  return out;
+}
+
+std::vector<Candidate> Lexicon::lookup_fuzzy(const std::string& pinyin, int top_k) const {
+  std::vector<Candidate> out;
+  if (top_k <= 0) return out;
+  constexpr double kFuzzyPenalty = 0.85;
+  for (const auto& v : expand_fuzzy(pinyin)) {
+    for (auto& c : lookup_exact(v, top_k)) {
+      c.score *= kFuzzyPenalty;
+      bool merged = false;
+      for (auto& e : out) {
+        if (e.text == c.text) {
+          e.score = std::max(e.score, c.score);
+          merged = true;
+          break;
+        }
+      }
+      if (!merged) out.push_back(std::move(c));
+    }
+  }
+  std::stable_sort(out.begin(), out.end(), [](const Candidate& a, const Candidate& b) {
+    if (a.score != b.score) return a.score > b.score;
+    return a.text < b.text;
+  });
+  if ((int)out.size() > top_k) out.resize((size_t)top_k);
+  return out;
+}
+
+std::vector<Candidate> Lexicon::lookup_typo(const std::string& pinyin, int top_k) const {
+  std::vector<Candidate> out;
+  if (top_k <= 0 || pinyin.size() < 3) return out;
+  for (unsigned char c : pinyin)
+    if (c < 'a' || c > 'z') return out;
+
+  static const char* const kNeighbors[26] = {
+      "qwsz" /*a*/,  "vghn" /*b*/,  "xdfv" /*c*/,  "serfcx" /*d*/,
+      "wrsd" /*e*/,  "drtgvc" /*f*/, "ftyhbv" /*g*/, "gyujnb" /*h*/,
+      "uojk" /*i*/,  "huiknm" /*j*/, "jiolm" /*k*/,  "kop" /*l*/,
+      "njk" /*m*/,   "bhjm" /*n*/,  "ipkl" /*o*/,   "ol" /*p*/,
+      "wa" /*q*/,    "etdf" /*r*/,  "awedzx" /*s*/, "ryfg" /*t*/,
+      "yihj" /*u*/,  "cfgb" /*v*/,  "qeas" /*w*/,   "zsdc" /*x*/,
+      "tugh" /*y*/,  "asx" /*z*/,
+  };
+
+  struct Variant {
+    std::string py;
+    double factor;
+  };
+  std::vector<Variant> variants;
+  auto add = [&variants](std::string py, double factor) {
+    for (const auto& v : variants)
+      if (v.py == py) return;
+    variants.push_back({std::move(py), factor});
+  };
+  for (size_t i = 0; i + 1 < pinyin.size(); ++i) {
+    if (pinyin[i] == pinyin[i + 1]) continue;
+    std::string v = pinyin;
+    std::swap(v[i], v[i + 1]);
+    add(std::move(v), 0.6);
+  }
+  for (size_t i = 0; i < pinyin.size(); ++i) {
+    const char* ns = kNeighbors[(size_t)(pinyin[i] - 'a')];
+    for (const char* p = ns; *p; ++p) {
+      std::string v = pinyin;
+      v[i] = *p;
+      add(std::move(v), 0.45);
+    }
+  }
+  for (const auto& v : variants) {
+    for (auto& c : lookup_exact(v.py, top_k)) {
+      c.score *= v.factor;
+      bool found = false;
+      for (auto& e : out) {
+        if (e.text == c.text) {
+          e.score = std::max(e.score, c.score);
+          found = true;
+          break;
+        }
+      }
+      if (!found) out.push_back(std::move(c));
+    }
+  }
+  std::stable_sort(out.begin(), out.end(), [](const Candidate& a, const Candidate& b) {
+    if (a.score != b.score) return a.score > b.score;
+    return a.text < b.text;
+  });
+  if ((int)out.size() > top_k) out.resize((size_t)top_k);
+  return out;
 }
 
 char Lexicon::pinyin_char_to_t9(char c) {
@@ -1045,6 +1301,25 @@ std::string Lexicon::canonical_pinyin_for(const std::string& input,
 // UserDict
 // ---------------------------------------------------------------------------
 
+namespace {
+
+std::string strip_apostrophes(const std::string& s) {
+  std::string out;
+  out.reserve(s.size());
+  for (char c : s)
+    if (c != '\'') out += c;
+  return out;
+}
+
+std::string normalize_pinyin_key(const std::string& pinyin, const std::string& word,
+                                 const Lexicon* lex) {
+  std::string canon = lex ? lex->canonical_pinyin_for(pinyin, word) : std::string();
+  if (!canon.empty()) return canon;
+  return strip_apostrophes(pinyin);
+}
+
+}  // namespace
+
 std::string default_user_dict_path() {
   if (const char* x = std::getenv("XDG_DATA_HOME"); x && *x)
     return std::string(x) + "/objectforest/user_dict.db";
@@ -1080,7 +1355,19 @@ bool UserDict::open(std::string* err) {
       " t9 TEXT NOT NULL DEFAULT '',"
       " initials TEXT NOT NULL DEFAULT '',"
       " pinned INTEGER NOT NULL DEFAULT 0,"
-      " PRIMARY KEY(pinyin, word));";
+      " PRIMARY KEY(pinyin, word));"
+      "CREATE TABLE IF NOT EXISTS user_neg("
+      " pinyin TEXT NOT NULL,"
+      " word TEXT NOT NULL,"
+      " count INTEGER NOT NULL DEFAULT 0,"
+      " last_ts INTEGER NOT NULL DEFAULT 0,"
+      " PRIMARY KEY(pinyin, word));"
+      "CREATE TABLE IF NOT EXISTS user_bigram("
+      " prev_word TEXT NOT NULL,"
+      " word TEXT NOT NULL,"
+      " count INTEGER NOT NULL DEFAULT 0,"
+      " last_ts INTEGER NOT NULL DEFAULT 0,"
+      " PRIMARY KEY(prev_word, word));";
   char* emsg = nullptr;
   rc = sqlite3_exec(db_, kSchema, nullptr, &emsg, &emsg);
   if (rc != SQLITE_OK) {
@@ -1143,12 +1430,7 @@ bool UserDict::record_commit(const std::string& pinyin, const std::string& word,
   if (pinyin.empty() || word.empty()) return set_err(err, "empty pinyin or word");
   if (!open(err)) return false;
 
-  std::string canon = lex ? lex->canonical_pinyin_for(pinyin, word) : std::string();
-  std::string key_py = canon;
-  if (key_py.empty()) {
-    for (char c : pinyin)
-      if (c != '\'') key_py += c;
-  }
+  std::string key_py = normalize_pinyin_key(pinyin, word, lex);
   if (key_py.empty()) return set_err(err, "empty normalized pinyin");
 
   bool is_digits = std::all_of(key_py.begin(), key_py.end(),
@@ -1195,7 +1477,11 @@ std::vector<Candidate> UserDict::query(const std::string& pinyin, int top_k) con
   }
   if (clean.empty()) return out;
 
-  const char* kSelect = "SELECT word, count, last_used, pinned FROM user_words WHERE pinyin = ?1;";
+  const char* kSelect =
+      "SELECT w.word, w.count, w.last_used, w.pinned, COALESCE(n.count, 0)"
+      " FROM user_words w LEFT JOIN user_neg n"
+      " ON n.pinyin = w.pinyin AND n.word = w.word"
+      " WHERE w.pinyin = ?1;";
   sqlite3_stmt* st = nullptr;
   if (sqlite3_prepare_v2(db_, kSelect, -1, &st, nullptr) != SQLITE_OK) return out;
   sqlite3_bind_text(st, 1, clean.data(), (int)clean.size(), SQLITE_TRANSIENT);
@@ -1215,10 +1501,13 @@ std::vector<Candidate> UserDict::query(const std::string& pinyin, int top_k) con
     int64_t count = sqlite3_column_int64(st, 1);
     int64_t last = sqlite3_column_int64(st, 2);
     int64_t pinned = sqlite3_column_int64(st, 3);
+    int64_t neg = sqlite3_column_int64(st, 4);
     if (pinned == 0 && count < min_count_) continue;
+    if (pinned == 0 && neg >= 2) continue;
     double age_days = std::max(0.0, (now - (double)last) / kSecondsPerDay);
     double sc = pinned != 0 ? (1000.0 + (double)count)
                             : (double)count * std::pow(0.5, age_days / half_life_days_);
+    sc -= kNegativePenalty * (double)neg;
     rows.push_back({sc, count, std::move(word_str)});
   }
   sqlite3_finalize(st);
@@ -1273,18 +1562,24 @@ void UserDict::query_smart(const std::string& input, int top_k, std::vector<Cand
   if (clean.size() >= 2) {
     sqlite3_stmt* st = nullptr;
     if (sqlite3_prepare_v2(
-            db_, "SELECT word, count, last_used, pinned FROM user_words WHERE initials = ?1;", -1,
-            &st, nullptr) == SQLITE_OK) {
+            db_,
+            "SELECT w.word, w.count, w.last_used, w.pinned, COALESCE(n.count, 0)"
+            " FROM user_words w LEFT JOIN user_neg n"
+            " ON n.pinyin = w.pinyin AND n.word = w.word WHERE w.initials = ?1;",
+            -1, &st, nullptr) == SQLITE_OK) {
       sqlite3_bind_text(st, 1, clean.data(), (int)clean.size(), SQLITE_TRANSIENT);
       while (sqlite3_step(st) == SQLITE_ROW) {
         const char* w = (const char*)sqlite3_column_text(st, 0);
         int64_t count = sqlite3_column_int64(st, 1);
         int64_t last = sqlite3_column_int64(st, 2);
         int64_t pinned = sqlite3_column_int64(st, 3);
+        int64_t neg = sqlite3_column_int64(st, 4);
         if (!w || (pinned == 0 && count < min_count_)) continue;
+        if (pinned == 0 && neg >= 2) continue;
         double age_days = std::max(0.0, (now - (double)last) / kSecondsPerDay);
         double sc = pinned != 0 ? (900.0 + (double)count)
                                 : (double)count * std::pow(0.5, age_days / half_life_days_) * 0.9;
+        sc -= kNegativePenalty * (double)neg;
         push_row(w, sc);
       }
       sqlite3_finalize(st);
@@ -1297,8 +1592,10 @@ void UserDict::query_smart(const std::string& input, int top_k, std::vector<Cand
     next.back() = (char)(next.back() + 1);
     sqlite3_stmt* st = nullptr;
     if (sqlite3_prepare_v2(db_,
-                           "SELECT pinyin, word, count, last_used, pinned FROM user_words"
-                           " WHERE pinyin > ?1 AND pinyin < ?2;",
+                           "SELECT w.pinyin, w.word, w.count, w.last_used, w.pinned,"
+                           " COALESCE(n.count, 0) FROM user_words w"
+                           " LEFT JOIN user_neg n ON n.pinyin = w.pinyin AND n.word = w.word"
+                           " WHERE w.pinyin > ?1 AND w.pinyin < ?2;",
                            -1, &st, nullptr) == SQLITE_OK) {
       sqlite3_bind_text(st, 1, clean.data(), (int)clean.size(), SQLITE_TRANSIENT);
       sqlite3_bind_text(st, 2, next.data(), (int)next.size(), SQLITE_TRANSIENT);
@@ -1308,7 +1605,9 @@ void UserDict::query_smart(const std::string& input, int top_k, std::vector<Cand
         int64_t count = sqlite3_column_int64(st, 2);
         int64_t last = sqlite3_column_int64(st, 3);
         int64_t pinned = sqlite3_column_int64(st, 4);
+        int64_t neg = sqlite3_column_int64(st, 5);
         if (!py || !w || (pinned == 0 && count < min_count_)) continue;
+        if (pinned == 0 && neg >= 2) continue;
         size_t py_len = std::strlen(py);
         size_t extra = py_len > clean.size() ? py_len - clean.size() : 0;
         if (extra > 10) continue;  // don't pull 20-letter sentences from a 3-letter prefix
@@ -1316,6 +1615,7 @@ void UserDict::query_smart(const std::string& input, int top_k, std::vector<Cand
         double sc = pinned != 0 ? (950.0 + (double)count) * std::pow(0.98, (double)extra)
                                 : (double)count * std::pow(0.5, age_days / half_life_days_) *
                                       std::pow(0.92, (double)extra);
+        sc -= kNegativePenalty * (double)neg;
         push_row(w, sc);
       }
       sqlite3_finalize(st);
@@ -1347,7 +1647,10 @@ void UserDict::query_t9(const std::string& digits, int top_k, std::vector<Candid
     sqlite3_stmt* st = nullptr;
     if (sqlite3_prepare_v2(
             db_,
-            "SELECT word, count, last_used, pinned FROM user_words WHERE t9 = ?1 OR pinyin = ?1;",
+            "SELECT w.word, w.count, w.last_used, w.pinned, COALESCE(n.count, 0)"
+            " FROM user_words w LEFT JOIN user_neg n"
+            " ON n.pinyin = w.pinyin AND n.word = w.word"
+            " WHERE w.t9 = ?1 OR w.pinyin = ?1;",
             -1, &st, nullptr) == SQLITE_OK) {
       sqlite3_bind_text(st, 1, digits.data(), (int)digits.size(), SQLITE_TRANSIENT);
       while (sqlite3_step(st) == SQLITE_ROW) {
@@ -1355,10 +1658,13 @@ void UserDict::query_t9(const std::string& digits, int top_k, std::vector<Candid
         int64_t count = sqlite3_column_int64(st, 1);
         int64_t last = sqlite3_column_int64(st, 2);
         int64_t pinned = sqlite3_column_int64(st, 3);
+        int64_t neg = sqlite3_column_int64(st, 4);
         if (!w || (pinned == 0 && count < min_count_)) continue;
+        if (pinned == 0 && neg >= 2) continue;
         double age_days = std::max(0.0, (now - (double)last) / kSecondsPerDay);
         double sc = pinned != 0 ? (1000.0 + (double)count)
                                 : (double)count * std::pow(0.5, age_days / half_life_days_);
+        sc -= kNegativePenalty * (double)neg;
         bool found = false;
         for (auto& r : ex_rows)
           if (r.word == w) {
@@ -1384,8 +1690,10 @@ void UserDict::query_t9(const std::string& digits, int top_k, std::vector<Candid
     std::vector<Row> pre_rows;
     sqlite3_stmt* st = nullptr;
     if (sqlite3_prepare_v2(db_,
-                           "SELECT t9, word, count, last_used, pinned FROM user_words"
-                           " WHERE t9 > ?1 AND t9 < ?2;",
+                           "SELECT w.t9, w.word, w.count, w.last_used, w.pinned,"
+                           " COALESCE(n.count, 0) FROM user_words w"
+                           " LEFT JOIN user_neg n ON n.pinyin = w.pinyin AND n.word = w.word"
+                           " WHERE w.t9 > ?1 AND w.t9 < ?2;",
                            -1, &st, nullptr) == SQLITE_OK) {
       sqlite3_bind_text(st, 1, digits.data(), (int)digits.size(), SQLITE_TRANSIENT);
       sqlite3_bind_text(st, 2, next.data(), (int)next.size(), SQLITE_TRANSIENT);
@@ -1395,7 +1703,9 @@ void UserDict::query_t9(const std::string& digits, int top_k, std::vector<Candid
         int64_t count = sqlite3_column_int64(st, 2);
         int64_t last = sqlite3_column_int64(st, 3);
         int64_t pinned = sqlite3_column_int64(st, 4);
+        int64_t neg = sqlite3_column_int64(st, 5);
         if (!t9 || !w || (pinned == 0 && count < min_count_)) continue;
+        if (pinned == 0 && neg >= 2) continue;
         if (exact_out) {
           bool in_ex = false;
           for (const auto& e : *exact_out)
@@ -1412,6 +1722,7 @@ void UserDict::query_t9(const std::string& digits, int top_k, std::vector<Candid
         double sc = pinned != 0 ? (950.0 + (double)count) * std::pow(0.98, (double)extra)
                                 : (double)count * std::pow(0.5, age_days / half_life_days_) *
                                       std::pow(0.92, (double)extra);
+        sc -= kNegativePenalty * (double)neg;
         bool found = false;
         for (auto& r : pre_rows)
           if (r.word == w) {
@@ -1442,12 +1753,7 @@ bool UserDict::pin_word(const std::string& pinyin, const std::string& word, bool
   if (pinyin.empty() || word.empty()) return set_err(err, "empty pinyin or word");
   if (!open(err)) return false;
 
-  std::string canon = lex ? lex->canonical_pinyin_for(pinyin, word) : std::string();
-  std::string key_py = canon;
-  if (key_py.empty()) {
-    for (char c : pinyin)
-      if (c != '\'') key_py += c;
-  }
+  std::string key_py = normalize_pinyin_key(pinyin, word, lex);
   if (key_py.empty()) return set_err(err, "empty normalized pinyin");
 
   bool is_digits = std::all_of(key_py.begin(), key_py.end(),
@@ -1475,21 +1781,129 @@ bool UserDict::pin_word(const std::string& pinyin, const std::string& word, bool
   int rc = sqlite3_step(st);
   sqlite3_finalize(st);
   if (rc != SQLITE_DONE) return set_err(err, sqlite3_errmsg(db_));
+  if (pinned) {
+    sqlite3_stmt* del = nullptr;
+    if (sqlite3_prepare_v2(db_, "DELETE FROM user_neg WHERE word = ?1;", -1, &del, nullptr) !=
+        SQLITE_OK)
+      return set_err(err, sqlite3_errmsg(db_));
+    sqlite3_bind_text(del, 1, word.data(), (int)word.size(), SQLITE_TRANSIENT);
+    int drc = sqlite3_step(del);
+    sqlite3_finalize(del);
+    if (drc != SQLITE_DONE) return set_err(err, sqlite3_errmsg(db_));
+  }
   return true;
+}
+
+bool UserDict::record_negative(const std::string& pinyin, const std::string& word,
+                               std::string* err, const Lexicon* lex) {
+  if (pinyin.empty() || word.empty()) return set_err(err, "empty pinyin or word");
+  if (!open(err)) return false;
+  std::string key_py = normalize_pinyin_key(pinyin, word, lex);
+  if (key_py.empty()) return set_err(err, "empty normalized pinyin");
+  const char* kUpsert =
+      "INSERT INTO user_neg(pinyin, word, count, last_ts) VALUES(?1, ?2, 1, ?3)"
+      " ON CONFLICT(pinyin, word) DO UPDATE SET"
+      " count = count + 1, last_ts = excluded.last_ts;";
+  sqlite3_stmt* st = nullptr;
+  if (sqlite3_prepare_v2(db_, kUpsert, -1, &st, nullptr) != SQLITE_OK)
+    return set_err(err, sqlite3_errmsg(db_));
+  sqlite3_bind_text(st, 1, key_py.data(), (int)key_py.size(), SQLITE_TRANSIENT);
+  sqlite3_bind_text(st, 2, word.data(), (int)word.size(), SQLITE_TRANSIENT);
+  sqlite3_bind_int64(st, 3, (sqlite3_int64)std::time(nullptr));
+  int rc = sqlite3_step(st);
+  sqlite3_finalize(st);
+  if (rc != SQLITE_DONE) return set_err(err, sqlite3_errmsg(db_));
+  return true;
+}
+
+int UserDict::negative_count(const std::string& pinyin, const std::string& word) const {
+  if (!db_ || pinyin.empty() || word.empty()) return 0;
+  std::string key_py = strip_apostrophes(pinyin);
+  if (key_py.empty()) return 0;
+  sqlite3_stmt* st = nullptr;
+  if (sqlite3_prepare_v2(db_, "SELECT count FROM user_neg WHERE pinyin = ?1 AND word = ?2;", -1,
+                         &st, nullptr) != SQLITE_OK)
+    return 0;
+  sqlite3_bind_text(st, 1, key_py.data(), (int)key_py.size(), SQLITE_TRANSIENT);
+  sqlite3_bind_text(st, 2, word.data(), (int)word.size(), SQLITE_TRANSIENT);
+  int out = 0;
+  if (sqlite3_step(st) == SQLITE_ROW) out = (int)sqlite3_column_int64(st, 0);
+  sqlite3_finalize(st);
+  return out;
+}
+
+bool UserDict::record_bigram(const std::string& prev_word, const std::string& word,
+                             std::string* err) {
+  if (prev_word.empty() || word.empty()) return set_err(err, "empty bigram word");
+  if (!open(err)) return false;
+  const char* kUpsert =
+      "INSERT INTO user_bigram(prev_word, word, count, last_ts) VALUES(?1, ?2, 1, ?3)"
+      " ON CONFLICT(prev_word, word) DO UPDATE SET"
+      " count = count + 1, last_ts = excluded.last_ts;";
+  sqlite3_stmt* st = nullptr;
+  if (sqlite3_prepare_v2(db_, kUpsert, -1, &st, nullptr) != SQLITE_OK)
+    return set_err(err, sqlite3_errmsg(db_));
+  sqlite3_bind_text(st, 1, prev_word.data(), (int)prev_word.size(), SQLITE_TRANSIENT);
+  sqlite3_bind_text(st, 2, word.data(), (int)word.size(), SQLITE_TRANSIENT);
+  sqlite3_bind_int64(st, 3, (sqlite3_int64)std::time(nullptr));
+  int rc = sqlite3_step(st);
+  sqlite3_finalize(st);
+  if (rc != SQLITE_DONE) return set_err(err, sqlite3_errmsg(db_));
+  return true;
+}
+
+std::vector<Candidate> UserDict::query_bigram(const std::string& prev_word, int top_k) const {
+  std::vector<Candidate> out;
+  if (top_k <= 0 || !db_ || prev_word.empty()) return out;
+  sqlite3_stmt* st = nullptr;
+  if (sqlite3_prepare_v2(
+          db_, "SELECT word, count, last_ts FROM user_bigram WHERE prev_word = ?1;", -1, &st,
+          nullptr) != SQLITE_OK)
+    return out;
+  sqlite3_bind_text(st, 1, prev_word.data(), (int)prev_word.size(), SQLITE_TRANSIENT);
+  double now = (double)std::time(nullptr);
+  struct Row {
+    double score;
+    int64_t count;
+    std::string word;
+  };
+  std::vector<Row> rows;
+  while (sqlite3_step(st) == SQLITE_ROW) {
+    const unsigned char* w = sqlite3_column_text(st, 0);
+    if (!w) continue;
+    int64_t count = sqlite3_column_int64(st, 1);
+    int64_t last = sqlite3_column_int64(st, 2);
+    double age_days = std::max(0.0, (now - (double)last) / kSecondsPerDay);
+    double sc = (double)count * std::pow(0.5, age_days / half_life_days_);
+    rows.push_back({sc, count, std::string((const char*)w)});
+  }
+  sqlite3_finalize(st);
+  std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
+    if (a.score != b.score) return a.score > b.score;
+    if (a.count != b.count) return a.count > b.count;
+    return a.word < b.word;
+  });
+  for (size_t i = 0; i < rows.size() && (int)i < top_k; ++i)
+    out.push_back(Candidate{rows[i].word, rows[i].score, "user"});
+  return out;
 }
 
 bool UserDict::forget_word(const std::string& word, std::string* err) {
   if (word.empty()) return set_err(err, "empty word");
   if (!open(err)) return false;
-  sqlite3_stmt* st = nullptr;
-  if (sqlite3_prepare_v2(db_, "DELETE FROM user_words WHERE word = ?1;", -1, &st, nullptr) !=
-      SQLITE_OK)
-    return set_err(err, sqlite3_errmsg(db_));
-  sqlite3_bind_text(st, 1, word.data(), (int)word.size(), SQLITE_TRANSIENT);
-  int rc = sqlite3_step(st);
-  sqlite3_finalize(st);
-  if (rc != SQLITE_DONE) return set_err(err, sqlite3_errmsg(db_));
-  return true;
+  auto del = [&](const char* sql) -> bool {
+    sqlite3_stmt* st = nullptr;
+    if (sqlite3_prepare_v2(db_, sql, -1, &st, nullptr) != SQLITE_OK)
+      return set_err(err, sqlite3_errmsg(db_));
+    sqlite3_bind_text(st, 1, word.data(), (int)word.size(), SQLITE_TRANSIENT);
+    int rc = sqlite3_step(st);
+    sqlite3_finalize(st);
+    if (rc != SQLITE_DONE) return set_err(err, sqlite3_errmsg(db_));
+    return true;
+  };
+  return del("DELETE FROM user_words WHERE word = ?1;") &&
+         del("DELETE FROM user_neg WHERE word = ?1;") &&
+         del("DELETE FROM user_bigram WHERE prev_word = ?1 OR word = ?1;");
 }
 
 }  // namespace of
